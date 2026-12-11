@@ -101,6 +101,7 @@ Full tree and the single AI/Cybersecurity interface: [STRUCTURE.md](STRUCTURE.md
 | [#20](https://github.com/Knizmo/morgana/issues/20) | [W4-04] Audit log viewer | `feat/ui-audit-log-viewer` | Knizmo | Week 4 | #12, #18 |
 | [#21](https://github.com/Knizmo/morgana/issues/21) | [W4-05] Security hardening test suite | `chore/security-test-suite` | Yushi5058 | Week 4 | #10, #15, #19 |
 | [#22](https://github.com/Knizmo/morgana/issues/22) | [W4-06] Package Morgana with jlink / jpackage | `chore/jpackage-bundle` | Knizmo | Week 4 | #16, #17, #20, #21 |
+| [#24](https://github.com/Knizmo/morgana/issues/24) | [W1-06] Project folder structure scaffold | `chore/folder-structure` | Knizmo | Week 1 | — (added later; merge before Week 1 code branches) |
 
 Milestones:
 
