@@ -62,6 +62,7 @@ Full tree and the single AI/Cybersecurity interface: [STRUCTURE.md](STRUCTURE.md
 4. **Knizmo reviews and merges every PR** (including their own, after self-review). Nobody else merges.
 5. Keep PRs small: one issue per PR.
 6. Secrets, wordlists, hashes, potfiles and local `.db` files are never committed (see `.gitignore`).
+7. **Docs are updated in the same PR.** Before opening it, check README.md and `docs/` for anything the change affects (setup steps, structure, design decisions, roadmap) and update it. Docs owned by the other area get an issue instead (see [STRUCTURE.md](STRUCTURE.md)).
 
 ## Dependency (`pom.xml`) Policy
 
