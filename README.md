@@ -50,6 +50,19 @@ Java 21 · JavaFX 21 (FXML + AtlantaFX) · SQLite (`sqlite-jdbc`) + HikariCP · 
 * git
 * hashcat (only needed to regenerate training labels for the AI model; not needed to build or run the app)
 
+#### Installing on Windows
+
+1. **JDK 21:** `winget install --id EclipseAdoptium.Temurin.21.JDK -e` (Eclipse Temurin, added to PATH automatically).
+2. **Maven 3.9+:** winget has no Maven package. Download the binary zip from [maven.apache.org/download.cgi](https://maven.apache.org/download.cgi), verify its SHA-512 checksum (`Get-FileHash <zip> -Algorithm SHA512`) against the one published there, unzip it (e.g. to `%USERPROFILE%\tools`), and add its `bin` folder to your user PATH.
+3. Restart your terminal **and VS Code**, then check:
+
+   ```powershell
+   java -version   # 21.x
+   mvn -version    # 3.9.x, running on Java 21
+   ```
+
+The first build downloads all dependencies and can take a few minutes.
+
 ### Build & Run
 
 ```bash
