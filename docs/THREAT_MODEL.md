@@ -28,7 +28,7 @@ What reaches disk is therefore *useless to an attacker who does not already poss
 | A3 | DEK (256-bit, random) | RAM only while unlocked (`byte[]`); wrapped on disk | Critical — decrypts every vault entry |
 | A4 | Encrypted vault entries: service names, usernames, passwords, notes | SQLite `vault_entries` (ciphertext) + RAM while unlocked (plaintext) | Critical — the credentials themselves |
 | A5 | Audit logs | SQLite `audit_logs` | Moderate — security event history, metadata about vault activity |
-| A6 | KDF metadata (salt, Argon2id params, wrapped DEK, IVs) | SQLite `users` table | Low — public by design, but integrity-protected (GCM tags) |
+| A6 | KDF metadata (salt, Argon2id params, wrapped DEK, IVs) | SQLite `users` table | Low — salt/params are public by design (and unauthenticated — bounds-checked at unlock); `encrypted_dek` + IV are GCM-authenticated |
 
 ## 3. Adversaries & Threat Scenarios
 
@@ -43,9 +43,11 @@ What reaches disk is therefore *useless to an attacker who does not already poss
 - **Metadata correlation:** reading plaintext structure from the database (which services the user has, category counts, entry counts, timestamps).
   - *Mitigation:* `service_name` is encrypted (Decision 4); only the low-sensitivity `category` enum, counts, and timestamps remain in plaintext. No plaintext usernames, passwords, or notes exist in the file.
 - **Ciphertext tampering / deletion:** flipping bits in the database to corrupt entries or inject forged rows.
-  - *Mitigation:* AES-GCM authentication tags over every ciphertext with `entry_id` bound as AAD (Decision 1); any modification fails decryption with `AEADBadTagException`.
+  - *Mitigation:* AES-GCM authentication tags over every ciphertext, with AAD = `entry_id` **+ field label** (see CRYPTO_DESIGN Decision 1); bit-flips, cross-row moves, and within-row field swaps (e.g. `password_enc` pasted over `username_enc`) all fail decryption with `AEADBadTagException`.
 
-**Residual risk (accepted):** an attacker learns that *n* entries exist, their categories, and their create/update timestamps. This is the documented trade-off for SQL-level filtering (see Decision 4).
+**Residual risk (accepted):**
+- An attacker learns that *n* entries exist, their categories, and their create/update timestamps.
+- **Rollback is undetectable:** restoring an older full copy of the database from a backup is indistinguishable from the current state — GCM provides no freshness and an offline app has no server-side anchor. An attacker who can *replace* the file can replay old ciphertexts wholesale. (Row IDs are never reused — `AUTOINCREMENT` — so old ciphertexts cannot be re-bound to *new* rows; only wholesale file rollback remains open.) This is the documented trade-off for SQL-level filtering (see Decision 4).
 
 ### 3.2 Local Malware / Memory Scraping
 
@@ -55,11 +57,11 @@ What reaches disk is therefore *useless to an attacker who does not already poss
 
 - **Heap scraping while unlocked:** reading the unlocked JVM's heap to find the DEK, KEK, or decrypted entry secrets (`DecryptedEntry` records, `String`/`char[]` password buffers).
   - *Mitigation (partially):* secrets are kept in `byte[]`/`char[]` and zeroed with `Arrays.fill` on lock, inactivity timeout, and shutdown (see §4 lifecycle rules). Reduced window: secrets exist in memory only while the vault is unlocked.
-  - *Limitation:* a same-user malicious process with `ptrace`/`/proc/<pid>/mem` access can read live memory of an unlocked vault. Morgana cannot defend against an attacker who can already execute arbitrary code as the user while the vault is unlocked — this is bounded by the out-of-scope list (§5) but the *practical* mitigation is the auto-lock timer (2 min inactivity) minimizing the exposure window.
+  - *Limitation:* a same-user malicious process can read live memory of an unlocked vault — via `ptrace`/`/proc/<pid>/mem` on Linux or `ReadProcessMemory` on Windows. Morgana cannot defend against an attacker who can already execute arbitrary code as the user while the vault is unlocked — this is bounded by the out-of-scope list (§5) but the *practical* mitigation is the auto-lock timer (2 min inactivity) minimizing the exposure window.
 - **Heap scraping while locked:** reading memory after lock.
   - *Mitigation:* all sensitive buffers zeroed on lock; only ciphertext handles remain.
 - **Ciphertext tampering in the database file:** modifying `password_enc` etc. offline so the app decrypts attacker-controlled data (e.g., substituting a known password).
-  - *Mitigation:* GCM tag verification with `entry_id` as AAD — any swapped or modified ciphertext fails authentication and is reported, not silently accepted.
+  - *Mitigation:* GCM tag verification with AAD = `entry_id` + field label — any swapped or modified ciphertext (across rows *or within* a row) fails authentication and is reported, not silently accepted.
 - **Reading logs:** attempting to find secrets in application logs.
   - *Mitigation:* logging policy — never log password material, keys, or decrypted fields; audit logs store event type and risk-score snapshots only (asset A5).
 
@@ -95,8 +97,10 @@ Morgana defines three zones. Data only ever flows *from* untrusted zones *into* 
 │  ciphertext columns + IVs, wrapped DEK, salt, argon2_params,│
 │  category enum, audit logs, timestamps                      │
 │  ─────────────────────────────────────────────────────────  │
-│  Treated as hostile: every read is authenticated (GCM tag); │
-│  nothing read from here is trusted without tag verification │
+│  Ciphertext columns + wrapped DEK: GCM-authenticated.      │
+│  Plaintext columns (category, timestamps, argon2_params,   │
+│  audit_logs): NOT integrity-protected — audit logs are not  │
+│  tamper-proof; argon2_params validated against sane bounds │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
@@ -111,7 +115,7 @@ Morgana defines three zones. Data only ever flows *from* untrusted zones *into* 
 ### Boundary rules
 
 1. **Trusted → Untrusted (disk):** only ciphertext and public KDF metadata may be written. No key, password, or decrypted field ever crosses this boundary.
-2. **Untrusted → Trusted (disk):** all ciphertext read from SQLite is authenticated with AES-GCM before use; a tag failure aborts the operation (tamper alarm), it never falls back to unauthenticated data.
+2. **Untrusted → Trusted (disk):** every *ciphertext* read from SQLite is authenticated with AES-GCM before use; a tag failure aborts the operation (tamper alarm), it never falls back to unauthenticated data. **Plaintext columns are the exception:** `category`, timestamps, `argon2_params`, and all of `audit_logs` carry no GCM tag — an attacker can edit or delete them undetected (audit logs are tamper-*evident* at best through app-level consistency checks, **not** tamper-proof). Mitigations: `argon2_params` is bounds-checked before use (a tampered huge memory cost must not freeze the app at unlock), and `category` is a constrained enum so tampering cannot inject arbitrary data into queries.
 3. **Trusted → Untrusted (clipboard/display):** secrets leave the trusted zone only on explicit user action (copy, reveal) and are time-boxed (clipboard auto-clear, reveal masking).
 4. **No network boundary:** Morgana makes no runtime network calls; there is no egress zone.
 
