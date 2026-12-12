@@ -1,0 +1,296 @@
+package com.morgana.service.crypto;
+
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Objects;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
+import org.bouncycastle.crypto.params.Argon2Parameters;
+
+/**
+ * All key-hierarchy and vault-field cryptography for Morgana.
+ *
+ * <p>Implements docs/CRYPTO_DESIGN.md exactly:
+ * <ul>
+ *   <li><b>KEK</b> — Argon2id over the master password and a 16-byte random salt, 256-bit output.</li>
+ *   <li><b>DEK</b> — random 256-bit key from {@link SecureRandom}, stored only wrapped under the
+ *       KEK with AES-256-GCM and {@code user_id} as AAD.</li>
+ *   <li><b>Fields</b> — {@code AES/GCM/NoPadding}, a fresh random 12-byte IV per ciphertext, 128-bit
+ *       tag. Vault fields bind {@code entry_id} (plus the field label) as AAD so ciphertexts cannot
+ *       be swapped across rows or between columns; DEK wrapping binds {@code user_id}.</li>
+ * </ul>
+ *
+ * <p><b>Memory ownership:</b> the service never wipes arrays supplied by the caller (master
+ * password {@code char[]}, DEK, plaintext). The caller owns them and must zero them when done, per
+ * docs/CRYPTO_DESIGN.md Decision 5 — e.g. {@code Arrays.fill(password, '\0')} or
+ * {@link #wipe(char[])}. Every temporary buffer the service allocates (UTF-8 password bytes, derived
+ * KEK, unwrapped DEK during a re-wrap) is zeroed in a {@code finally} block.
+ *
+ * <p>Owner: Yushi5058 (area-cybersec). See docs/STRUCTURE.md.
+ */
+public final class CryptoService {
+
+    /** Size of the random data encryption key (256 bits). */
+    public static final int DEK_LENGTH = 32;
+
+    /** Size of the derived key encryption key (256 bits). */
+    public static final int KEK_LENGTH = 32;
+
+    /** Size of the random Argon2id salt in bytes. */
+    public static final int SALT_LENGTH = 16;
+
+    /** Size of the GCM nonce in bytes (96 bits). */
+    public static final int IV_LENGTH = 12;
+
+    /** GCM authentication tag length in bits. */
+    public static final int GCM_TAG_BITS = 128;
+
+    private static final String TRANSFORMATION = "AES/GCM/NoPadding";
+    private static final String KEY_ALGORITHM = "AES";
+    private static final String AAD_SEPARATOR = "|";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private CryptoService() {
+    }
+
+    // --- Argon2id KEK derivation -----------------------------------------------------------
+
+    /**
+     * Derives a 256-bit KEK from the master password with Argon2id (version 19).
+     *
+     * <p>The password is encoded to UTF-8 without creating a {@code String}; the temporary
+     * password bytes are zeroed before returning. Caller-supplied arrays are not wiped.
+     *
+     * @param password master password (caller-owned, not wiped)
+     * @param salt 16-byte random salt (caller-owned, not secret)
+     * @param params Argon2id parameters to use
+     * @return 32-byte KEK — caller must {@link #wipe(byte[]) wipe} it when done
+     */
+    public static byte[] deriveKek(char[] password, byte[] salt, Argon2Params params) {
+        Objects.requireNonNull(password, "password");
+        Objects.requireNonNull(salt, "salt");
+        Objects.requireNonNull(params, "params");
+        if (salt.length != SALT_LENGTH) {
+            throw new IllegalArgumentException(
+                    "salt must be exactly " + SALT_LENGTH + " bytes");
+        }
+
+        Argon2Parameters argon2Parameters = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                .withVersion(Argon2Params.ARGON2_VERSION)
+                .withSalt(salt)
+                .withMemoryAsKB(params.memoryKiB())
+                .withIterations(params.iterations())
+                .withParallelism(params.parallelism())
+                .build();
+
+        byte[] passwordBytes = null;
+        ByteBuffer encoded = null;
+        try {
+            encoded = StandardCharsets.UTF_8.encode(CharBuffer.wrap(password));
+            passwordBytes = new byte[encoded.remaining()];
+            encoded.get(passwordBytes);
+
+            Argon2BytesGenerator generator = new Argon2BytesGenerator();
+            generator.init(argon2Parameters);
+            byte[] kek = new byte[params.hashLength()];
+            generator.generateBytes(passwordBytes, kek);
+            return kek;
+        } finally {
+            wipe(passwordBytes);
+            if (encoded != null && encoded.hasArray()) {
+                wipe(encoded.array());
+            }
+        }
+    }
+
+    // --- DEK generation and wrapping -------------------------------------------------------
+
+    /** @return a fresh random 256-bit DEK — caller must {@link #wipe(byte[]) wipe} it when done */
+    public static byte[] generateDek() {
+        byte[] dek = new byte[DEK_LENGTH];
+        SECURE_RANDOM.nextBytes(dek);
+        return dek;
+    }
+
+    /**
+     * Generates a 16-byte salt and wraps {@code dek} under a KEK derived from
+     * {@code masterPassword} with {@link Argon2Params#DEFAULT}.
+     */
+    public static WrappedDek wrapDek(byte[] dek, char[] masterPassword, String userId)
+            throws GeneralSecurityException {
+        return wrapDek(dek, masterPassword, userId, Argon2Params.DEFAULT);
+    }
+
+    /**
+     * Wraps {@code dek} with AES-256-GCM under a freshly derived KEK. A new 16-byte salt and a new
+     * 12-byte IV are generated on every call; {@code userId} is bound as AAD so the wrapped DEK
+     * cannot be moved to another user row.
+     */
+    public static WrappedDek wrapDek(byte[] dek, char[] masterPassword, String userId,
+            Argon2Params params) throws GeneralSecurityException {
+        Objects.requireNonNull(dek, "dek");
+        Objects.requireNonNull(masterPassword, "masterPassword");
+        Objects.requireNonNull(params, "params");
+        if (dek.length != DEK_LENGTH) {
+            throw new IllegalArgumentException(
+                    "dek must be exactly " + DEK_LENGTH + " bytes");
+        }
+
+        byte[] salt = randomBytes(SALT_LENGTH);
+        byte[] kek = deriveKek(masterPassword, salt, params);
+        byte[] iv = randomBytes(IV_LENGTH);
+        try {
+            byte[] wrapped = gcm(Cipher.ENCRYPT_MODE, kek, iv, userAad(userId), dek);
+            return new WrappedDek(wrapped, iv, salt, params);
+        } finally {
+            wipe(kek);
+        }
+    }
+
+    /**
+     * Unwraps the DEK with the KEK derived from {@code masterPassword} and the stored KDF metadata.
+     *
+     * @throws javax.crypto.AEADBadTagException if the password is wrong or the wrapped DEK, its IV,
+     *         or the {@code userId} AAD was tampered with
+     */
+    public static byte[] unwrapDek(char[] masterPassword, WrappedDek wrapped, String userId)
+            throws GeneralSecurityException {
+        Objects.requireNonNull(masterPassword, "masterPassword");
+        Objects.requireNonNull(wrapped, "wrapped");
+
+        byte[] kek = deriveKek(masterPassword, wrapped.kdfSalt(), wrapped.params());
+        try {
+            return gcm(Cipher.DECRYPT_MODE, kek, wrapped.iv(), userAad(userId),
+                    wrapped.encryptedDek());
+        } finally {
+            wipe(kek);
+        }
+    }
+
+    /**
+     * Re-wraps an existing DEK under a KEK derived from {@code newPassword} (fresh salt and IV).
+     *
+     * <p>This is the whole master-password change: vault entries stay encrypted under the unchanged
+     * DEK, so no entry is touched. The unwrapped DEK used in between is zeroed before returning.
+     *
+     * @throws javax.crypto.AEADBadTagException if {@code oldPassword} cannot unwrap
+     *         {@code current}
+     */
+    public static WrappedDek changeMasterPassword(char[] oldPassword, char[] newPassword,
+            WrappedDek current, String userId) throws GeneralSecurityException {
+        byte[] dek = unwrapDek(oldPassword, current, userId);
+        try {
+            return wrapDek(dek, newPassword, userId, current.params());
+        } finally {
+            wipe(dek);
+        }
+    }
+
+    // --- Vault field encryption ------------------------------------------------------------
+
+    /**
+     * Encrypts one vault field with {@code entry_id} bound as AAD (AAD = {@code entryId}).
+     *
+     * @return ciphertext plus its own fresh 12-byte IV
+     */
+    public static EncryptedPayload encrypt(byte[] dek, byte[] plaintext, String entryId)
+            throws GeneralSecurityException {
+        return encrypt(dek, plaintext, entryId, null);
+    }
+
+    /**
+     * Encrypts one vault field with AAD = {@code entryId + "|" + fieldLabel}, as required by
+     * docs/CRYPTO_DESIGN.md Decision 1 (e.g. {@code "42|password_enc"}). The field label prevents a
+     * ciphertext from being swapped between columns of the same row.
+     */
+    public static EncryptedPayload encrypt(byte[] dek, byte[] plaintext, String entryId,
+            String fieldLabel) throws GeneralSecurityException {
+        Objects.requireNonNull(dek, "dek");
+        Objects.requireNonNull(plaintext, "plaintext");
+        if (dek.length != DEK_LENGTH) {
+            throw new IllegalArgumentException(
+                    "dek must be exactly " + DEK_LENGTH + " bytes");
+        }
+
+        byte[] iv = randomBytes(IV_LENGTH);
+        byte[] ciphertext = gcm(Cipher.ENCRYPT_MODE, dek, iv, entryAad(entryId, fieldLabel),
+                plaintext);
+        return new EncryptedPayload(ciphertext, iv);
+    }
+
+    /** Decrypts a field encrypted with {@link #encrypt(byte[], byte[], String)}. */
+    public static byte[] decrypt(byte[] dek, byte[] ciphertext, byte[] iv, String entryId)
+            throws GeneralSecurityException {
+        return decrypt(dek, ciphertext, iv, entryId, null);
+    }
+
+    /**
+     * Decrypts a field encrypted with {@link #encrypt(byte[], byte[], String, String)}.
+     *
+     * @throws javax.crypto.AEADBadTagException on any ciphertext, IV, or AAD mismatch
+     */
+    public static byte[] decrypt(byte[] dek, byte[] ciphertext, byte[] iv, String entryId,
+            String fieldLabel) throws GeneralSecurityException {
+        Objects.requireNonNull(dek, "dek");
+        Objects.requireNonNull(ciphertext, "ciphertext");
+        Objects.requireNonNull(iv, "iv");
+        if (dek.length != DEK_LENGTH) {
+            throw new IllegalArgumentException(
+                    "dek must be exactly " + DEK_LENGTH + " bytes");
+        }
+        return gcm(Cipher.DECRYPT_MODE, dek, iv, entryAad(entryId, fieldLabel), ciphertext);
+    }
+
+    // --- AAD helpers -----------------------------------------------------------------------
+
+    /** AAD for a vault field: {@code entryId + "|" + fieldLabel} as UTF-8. */
+    public static byte[] entryAad(String entryId, String fieldLabel) {
+        Objects.requireNonNull(entryId, "entryId");
+        String aad = fieldLabel == null ? entryId : entryId + AAD_SEPARATOR + fieldLabel;
+        return aad.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** AAD for DEK wrapping: the owning user id as UTF-8. */
+    public static byte[] userAad(String userId) {
+        return Objects.requireNonNull(userId, "userId").getBytes(StandardCharsets.UTF_8);
+    }
+
+    // --- Memory hygiene --------------------------------------------------------------------
+
+    /** Overwrites a byte buffer with zeros; null-safe. */
+    public static void wipe(byte[] buffer) {
+        if (buffer != null) {
+            Arrays.fill(buffer, (byte) 0);
+        }
+    }
+
+    /** Overwrites a char buffer with NUL characters; null-safe. */
+    public static void wipe(char[] buffer) {
+        if (buffer != null) {
+            Arrays.fill(buffer, '\0');
+        }
+    }
+
+    // --- Internals -------------------------------------------------------------------------
+
+    private static byte[] gcm(int mode, byte[] key, byte[] iv, byte[] aad, byte[] input)
+            throws GeneralSecurityException {
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(mode, new SecretKeySpec(key, KEY_ALGORITHM),
+                new GCMParameterSpec(GCM_TAG_BITS, iv));
+        cipher.updateAAD(aad);
+        return cipher.doFinal(input);
+    }
+
+    private static byte[] randomBytes(int length) {
+        byte[] bytes = new byte[length];
+        SECURE_RANDOM.nextBytes(bytes);
+        return bytes;
+    }
+}
