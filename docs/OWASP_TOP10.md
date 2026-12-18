@@ -19,7 +19,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | A05 | Injection | Yes: SQL, OS commands (hashcat), imported files | #5, #6, #12, #38 | Partly done |
 | A06 | Insecure Design | Yes: threat model, layer rules, misuse tests | #2, #24, #37, #21 | Partly done |
 | A07 | Authentication Failures | Yes: the master password is the only way in | #4, #9, #10, #13, #34 | Partly done |
-| A08 | Software or Data Integrity Failures | Yes: the Weka model, backups, installers | #8, #11, #19, #22 | Planned |
+| A08 | Software or Data Integrity Failures | Yes: the Weka model, backups, installers | #8, #11, #19, #22 | Partly done |
 | A09 | Security Logging and Alerting Failures | Yes: audit log and in-app alerts | #9, #18, #20, #33, #34 | Partly done |
 | A10 | Mishandling of Exceptional Conditions | Yes: fail closed, never half-written data | #9, #31, #33, #36, #10, #11, #12, #38 | Partly done |
 
@@ -85,9 +85,9 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | **AES-256-GCM** with a fresh random 12-byte IV for **every** encrypted field (own IV column) | IV reuse, which breaks GCM; unauthenticated encryption | #3, #4 | ✅ |
 | AAD binds each ciphertext to its place: `morgana:v1:entry:<entry_id>\|<field>` for entries, `morgana:v1:dek:<user_id>` for the wrapped DEK; the field label is mandatory | Copying a ciphertext to another row, swapping fields inside a row, or reusing a ciphertext in another context | #32 | ✅ |
 | `service_name` is encrypted; only the entry type (`LOGIN`, `CARD`, `API_KEY`, `NOTE`) stays in plaintext | A stolen file revealing which banks and services the user has accounts with | #2, #3 | ✅ |
-| No password-derived value is persisted: reuse is detected in memory after unlock; sensitivity is inferred in memory by the auditor | An offline attacker comparing hashes or HMACs to find reused or valuable passwords | #2, #11 | ✅ / ⏳ |
+| No password-derived value is persisted: reuse is detected in memory after unlock; sensitivity is inferred in memory by the auditor | An offline attacker comparing hashes or HMACs to find reused or valuable passwords | #2, #11 | ✅ |
 | Keys and secrets live in `byte[]`/`char[]` and are zeroed on lock, timeout and exit, including temporary plaintext copies made while encrypting | Secrets lingering in memory for a memory dump or swap file | #9, #10 | ✅ |
-| Code that reads the session's password arrays (the auditor) only reads them: it never changes or wipes them, and a third-party library that wipes its input (zxcvbn4j's `Strength.wipe()`) gets its own copy, wiped afterwards | Scoring silently overwriting every password of the unlocked vault, which an edit-and-save would then encrypt and store for good | #7, #11 | ✅ / ⏳ |
+| Code that reads the session's password arrays (the auditor) only reads them: it never changes or wipes them, and a third-party library that wipes its input (zxcvbn4j's `Strength.wipe()`) gets its own copy, wiped afterwards | Scoring silently overwriting every password of the unlocked vault, which an edit-and-save would then encrypt and store for good | #7, #11 | ✅ |
 | Copied secrets are cleared from the clipboard after 20 s and kept out of Windows clipboard history and cloud clipboard | Secrets leaking through the shared OS clipboard | #15 | ⏳ |
 | Encrypted backups use the same authenticated encryption; nothing is exported in plaintext | Backups becoming the weak copy of the vault | #19 | ⏳ |
 
@@ -144,7 +144,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Rule | Why (what it stops) | Issue | Status |
 | --- | --- | --- | --- |
 | Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8 | ⏳ |
-| Load the model only from the classpath, verify its SHA-256, and deserialize with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) | A replaced model file running attacker code during Java deserialization | #11 | ⏳ |
+| Load the model only from the classpath, verify its SHA-256, and deserialize with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) | A replaced model file running attacker code during Java deserialization | #11 | ✅ |
 | Backups: verify the GCM tag **before** parsing anything; no Java deserialization in the backup format | A crafted backup file attacking the importer | #19 | ⏳ |
 | Publish SHA-256 checksums of the installers | Users running a modified installer | #22 | ⏳ |
 | Ciphertexts are authenticated (GCM + AAD), so any modified byte in the database is detected | Silent tampering with stored entries | #4, #32 | ✅ |
@@ -161,7 +161,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Audit timestamps read in UTC; an index on `(user_id, created_at)` for the newest-first view | Wrong event times (9 hours off in Tokyo) and a slow viewer | #33, #34 | ✅ |
 | Audit history survives entry deletion (`entry_id` set to NULL, row kept) | Deleting an entry erasing the evidence | #3 | ✅ |
 | `event_type` comes from a fixed enum, never free text; `IMPORT` added for #38 | Secrets or attacker-controlled text ending up in the log | #18 | ⏳ |
-| Passwords and per-entry feature values are never logged | The log becoming a second, unencrypted copy of the secrets | #11 | ⏳ |
+| Passwords and per-entry feature values are never logged | The log becoming a second, unencrypted copy of the secrets | #11 | ✅ |
 | The app shows "N failed unlocks since your last unlock" and tamper alerts | Logging events that nobody ever sees | #18, #20 | ⏳ |
 
 ## A10 — Mishandling of Exceptional Conditions
@@ -180,7 +180,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | An unknown `category` value on disk raises a checked data-integrity error | Tampered data crashing the app with an unchecked exception | #36 | ⏳ |
 | The auto-lock timer survives any exception in a tick (and locks if one happens) | Auto-lock silently stopping forever: fail-open | #10 | ✅ |
 | Global uncaught-exception handler (default thread and JavaFX thread) locks the vault and shows a generic message | A crash leaving secrets in memory or showing a stack trace | #12 | ⏳ |
-| If the AI model fails to load or verify: show "audit unavailable" and keep the vault usable | The optional AI feature taking the whole app down | #11 | ⏳ |
+| If the AI model fails to load or verify: the auditor returns no classifier and the vault stays fully usable; the dashboard (#16) shows "audit unavailable" | The optional AI feature taking the whole app down | #11 | ✅ |
 | Import: a fatal error writes nothing | A half-imported vault | #38 | ⏳ |
 
 ---
