@@ -20,7 +20,7 @@
 | `ui/dashboard`, `ui/auditlog` | Knizmo |
 | `src/main/resources/models`, `tools/training` | Knizmo |
 | `docs/AI_EVALUATION.md` | Knizmo |
-| `pom.xml`, `.gitignore`, `.github/` (CI, Dependabot), `.mvn/`, `mvnw`, `mvnw.cmd`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` | Knizmo (shared) |
+| `pom.xml`, `.gitignore`, `.gitattributes`, `.github/` (CI, Dependabot), `.mvn/`, `mvnw`, `mvnw.cmd`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` | Knizmo (shared) |
 | `src/test/...` | Same owner as the code under test |
 
 Full tree and the single AI/Cybersecurity interface: [STRUCTURE.md](STRUCTURE.md).
@@ -71,9 +71,10 @@ Full tree and the single AI/Cybersecurity interface: [STRUCTURE.md](STRUCTURE.md
 Supply-chain rules (OWASP Top 10:2025 A03):
 
 - Every dependency and plugin version is pinned in `pom.xml`; GitHub Actions are pinned to full commit SHAs.
-- **Dependabot** (`.github/dependabot.yml`) opens weekly PRs for Maven and GitHub Actions updates, labeled `build` and `needs-merge-review`. They are reviewed and merged by Knizmo like any PR, only with green CI. Major upgrades of JavaFX, AtlantaFX and JUnit are ignored on purpose (we stay on JavaFX 21 LTS, AtlantaFX 2.x and JUnit 5).
+- **Dependabot** (`.github/dependabot.yml`) opens weekly PRs for Maven and GitHub Actions updates, labeled `build` and `needs-merge-review`. They are reviewed and merged by Knizmo like any PR, only with green CI. Major upgrades of JavaFX and JUnit are ignored on purpose (we stay on JavaFX 21 LTS and JUnit 5). AtlantaFX ignores major **and minor** upgrades: 2.1.0 is built against JavaFX 23, so we stay on 2.0.x (bug fixes only). A green CI is not enough to accept an update: check what the new version requires, because tests only cover code that exists.
 - Dependabot security alerts are on; a vulnerability alert is handled before new feature work.
 - Maven itself comes from the **Maven Wrapper**. To upgrade it, change `distributionUrl` in `.mvn/wrapper/maven-wrapper.properties` and replace `distributionSha256Sum` with the new file's SHA-256, verified against the checksum Apache publishes.
+- Line endings are fixed per file by `.gitattributes`, the same on every machine: `mvnw` and `maven-wrapper.properties` are always LF, `mvnw.cmd` is stored exactly as the wrapper plugin generates it (CRLF), binaries are never converted.
 - `./mvnw verify` writes the SBOM to `target/bom.json`; it ships with every release (#22).
 
 ## Database Migration Lock Policy
@@ -99,7 +100,7 @@ Supply-chain rules (OWASP Top 10:2025 A03):
 | [#9](https://github.com/Knizmo/morgana/issues/9) | [W2-04] VaultSessionManager: unlock/lock lifecycle and DecryptedEntry API | `feat/session-manager` | Yushi5058 | Week 2 | #4, #5, #31, #32 |
 | [#10](https://github.com/Knizmo/morgana/issues/10) | [W2-05] Inactivity auto-lock and memory wiping | `feat/auto-lock-memory-wipe` | Yushi5058 | Week 2 | #9 |
 | [#11](https://github.com/Knizmo/morgana/issues/11) | [W2-06] SecurityAuditorService: scoring, in-memory reuse detection, remediation ranking | `feat/security-auditor-service` | Knizmo | Week 2 | #8, #9, #33, #34 |
-| [#12](https://github.com/Knizmo/morgana/issues/12) | [W3-01] JavaFX application shell, AtlantaFX theme and navigation | `feat/ui-app-shell` | Knizmo | Week 3 | #1 |
+| [#12](https://github.com/Knizmo/morgana/issues/12) | [W3-01] JavaFX application shell, AtlantaFX theme and navigation | `feat/ui-app-shell` | Knizmo | Week 3 | #1, #45 |
 | [#13](https://github.com/Knizmo/morgana/issues/13) | [W3-02] Unlock and vault creation screen | `feat/ui-unlock` | Yushi5058 | Week 3 | #9, #12 |
 | [#14](https://github.com/Knizmo/morgana/issues/14) | [W3-03] Vault Manager view (TableView, live search, detail drawer) | `feat/ui-vault-manager` | Yushi5058 | Week 3 | #13, #36 |
 | [#15](https://github.com/Knizmo/morgana/issues/15) | [W3-04] Clipboard copy with 20-second auto-clear | `feat/clipboard-clear` | Yushi5058 | Week 3 | #14 |
@@ -119,6 +120,7 @@ Supply-chain rules (OWASP Top 10:2025 A03):
 | [#36](https://github.com/Knizmo/morgana/issues/36) | [W3-06] DAO hardening: unknown category, category queries, owner-scoped writes | `fix/dao-hardening` | Yushi5058 | Week 3 | #31 |
 | [#37](https://github.com/Knizmo/morgana/issues/37) | [W3-07] OWASP Top 10:2025 mapping and shared docs update | `docs/owasp-top10-mapping` | Knizmo | Week 3 | — (blocks #21) |
 | [#38](https://github.com/Knizmo/morgana/issues/38) | [W4-07] Import from Bitwarden, Proton Pass, Chrome and Firefox | `feat/password-manager-import` | Knizmo | Week 4 | #9, #12, #18 |
+| [#45](https://github.com/Knizmo/morgana/issues/45) | [W2-12] Dependabot AtlantaFX pin, wrapper line endings (.gitattributes), version-neutral README | `chore/dependabot-line-endings` | Knizmo | Week 2 | — (blocks #12, Dependabot #43) |
 
 Milestones:
 
