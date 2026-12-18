@@ -87,18 +87,30 @@ class JdbcSupportTest {
         User user = userDao.insert(newUser("dao-times"));
         VaultEntryDao entryDao = new VaultEntryDao(database.dataSource());
         AuditLogDao auditDao = new AuditLogDao(database.dataSource());
-        com.morgana.model.EncryptedEntry entry = entryDao.insert(user.userId(), id ->
-                new com.morgana.model.EncryptedEntry(id, user.userId(),
-                        new byte[24], new byte[12], new byte[24], new byte[12],
-                        new byte[24], new byte[12], null, null,
-                        com.morgana.model.Category.LOGIN, Instant.now(), Instant.now()));
+        long entryId = insertRawEntry(user.userId());
         com.morgana.model.AuditEvent event = auditDao.insert(new com.morgana.model.AuditEvent(0,
-                user.userId(), "UNLOCK", null, entry.entryId(), Instant.now()));
+                user.userId(), "UNLOCK", null, entryId, Instant.now()));
 
-        for (Instant timestamp : new Instant[] {user.createdAt(), entry.createdAt(),
+        for (Instant timestamp : new Instant[] {user.createdAt(),
+                entryDao.findById(entryId).orElseThrow().createdAt(),
                 auditDao.findById(event.logId()).orElseThrow().createdAt()}) {
             assertTrue(Duration.between(timestamp, Instant.now()).abs().toMinutes() < 1,
                     "timestamp " + timestamp + " was read in the wrong zone");
+        }
+    }
+
+    private long insertRawEntry(long userId) throws SQLException {
+        try (Connection connection = database.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    INSERT INTO vault_entries (user_id, service_name_enc, service_name_iv,
+                        username_enc, username_iv, password_enc, password_iv, category)
+                    VALUES (%d, randomblob(24), randomblob(12), randomblob(24), randomblob(12),
+                        randomblob(24), randomblob(12), 'LOGIN')
+                    """.formatted(userId));
+            try (ResultSet keys = statement.executeQuery("SELECT last_insert_rowid()")) {
+                return keys.next() ? keys.getLong(1) : -1;
+            }
         }
     }
 
