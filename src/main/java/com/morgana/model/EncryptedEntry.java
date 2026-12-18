@@ -27,6 +27,7 @@ import java.util.Objects;
  * @param category plaintext entry type (fixed enum)
  * @param createdAt row creation time
  * @param updatedAt last modification time
+ * @param passwordChangedAt when the stored password last changed (drives password-age scoring)
  */
 public record EncryptedEntry(
         long entryId,
@@ -41,7 +42,8 @@ public record EncryptedEntry(
         byte[] notesIv,
         Category category,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        Instant passwordChangedAt) {
 
     public EncryptedEntry {
         Objects.requireNonNull(serviceNameEnc, "serviceNameEnc");
@@ -53,6 +55,7 @@ public record EncryptedEntry(
         Objects.requireNonNull(category, "category");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        Objects.requireNonNull(passwordChangedAt, "passwordChangedAt");
         if ((notesEnc == null) != (notesIv == null)) {
             throw new IllegalArgumentException(
                     "notesEnc and notesIv must both be null or both be set");
@@ -122,7 +125,8 @@ public record EncryptedEntry(
                 && Arrays.equals(notesIv, entry.notesIv)
                 && category == entry.category
                 && createdAt.equals(entry.createdAt)
-                && updatedAt.equals(entry.updatedAt);
+                && updatedAt.equals(entry.updatedAt)
+                && passwordChangedAt.equals(entry.passwordChangedAt);
     }
 
     @Override
@@ -140,6 +144,7 @@ public record EncryptedEntry(
         result = 31 * result + category.hashCode();
         result = 31 * result + createdAt.hashCode();
         result = 31 * result + updatedAt.hashCode();
+        result = 31 * result + passwordChangedAt.hashCode();
         return result;
     }
 
@@ -151,6 +156,7 @@ public record EncryptedEntry(
                 + ", passwordEnc=" + passwordEnc.length + " bytes"
                 + ", notesEnc=" + (notesEnc == null ? "null" : notesEnc.length + " bytes")
                 + ", category=" + category
-                + ", createdAt=" + createdAt + ", updatedAt=" + updatedAt + "]";
+                + ", createdAt=" + createdAt + ", updatedAt=" + updatedAt
+                + ", passwordChangedAt=" + passwordChangedAt + "]";
     }
 }

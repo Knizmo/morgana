@@ -69,7 +69,8 @@ class DatabaseSchemaTest {
             assertEquals(List.of(
                     "entry_id", "user_id", "service_name_enc", "service_name_iv",
                     "username_enc", "username_iv", "password_enc", "password_iv",
-                    "notes_enc", "notes_iv", "category", "created_at", "updated_at"),
+                    "notes_enc", "notes_iv", "category", "created_at", "updated_at",
+                    "password_changed_at"),
                     vaultColumns);
             // One dedicated IV column per ciphertext field — never a single shared IV.
             assertTrue(vaultColumns.containsAll(List.of(
@@ -95,13 +96,14 @@ class DatabaseSchemaTest {
 
     @Test
     void migrationIsIdempotent() throws SQLException {
-        assertEquals(1, runner.appliedVersions().size(), "V1 must be recorded once");
+        assertEquals(List.of(1, 2), runner.appliedVersions(),
+                "V1 and V2 must each be recorded once");
 
         int appliedAgain = runner.migrate();
 
         assertEquals(0, appliedAgain, "second run must apply no scripts");
-        assertEquals(1, runner.appliedVersions().size(), "schema_version must stay intact");
-        assertEquals(List.of(1), runner.appliedVersions());
+        assertEquals(List.of(1, 2), runner.appliedVersions(),
+                "schema_version must stay intact");
     }
 
     @Test

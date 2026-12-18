@@ -20,7 +20,8 @@ import java.util.Objects;
  * @param password decrypted password, caller-owned and must be wiped
  * @param notes decrypted notes, nullable, caller-owned and must be wiped
  * @param category entry type
- * @param updatedAt last modification time (drives password-age checks)
+ * @param updatedAt last modification time
+ * @param passwordChangedAt when the password last changed (drives password-age checks)
  */
 public record DecryptedEntry(
         long entryId,
@@ -29,7 +30,8 @@ public record DecryptedEntry(
         char[] password,
         char[] notes,
         Category category,
-        Instant updatedAt) {
+        Instant updatedAt,
+        Instant passwordChangedAt) {
 
     public DecryptedEntry {
         Objects.requireNonNull(serviceName, "serviceName");
@@ -37,5 +39,6 @@ public record DecryptedEntry(
         Objects.requireNonNull(password, "password");
         Objects.requireNonNull(category, "category");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        Objects.requireNonNull(passwordChangedAt, "passwordChangedAt");
     }
 }

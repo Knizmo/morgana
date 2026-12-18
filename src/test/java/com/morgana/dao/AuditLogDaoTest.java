@@ -129,7 +129,7 @@ class AuditLogDaoTest {
             Arrays.fill(iv, (byte) 4);
             return new com.morgana.model.EncryptedEntry(0, userId,
                     new byte[20], iv, new byte[20], iv, new byte[20], iv, null, null,
-                    com.morgana.model.Category.LOGIN, now, now);
+                    com.morgana.model.Category.LOGIN, now, now, now);
         }
 
         private static java.util.function.LongFunction<com.morgana.model.EncryptedEntry> withId(
@@ -139,7 +139,8 @@ class AuditLogDaoTest {
                     template.usernameEnc(), template.usernameIv(),
                     template.passwordEnc(), template.passwordIv(),
                     template.notesEnc(), template.notesIv(),
-                    template.category(), template.createdAt(), template.updatedAt());
+                    template.category(), template.createdAt(), template.updatedAt(),
+                    template.passwordChangedAt());
         }
     }
 }

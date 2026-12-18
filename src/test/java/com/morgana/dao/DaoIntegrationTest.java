@@ -132,7 +132,8 @@ class DaoIntegrationTest {
                 template.usernameEnc(), template.usernameIv(),
                 template.passwordEnc(), template.passwordIv(),
                 template.notesEnc(), template.notesIv(),
-                template.category(), template.createdAt(), template.updatedAt()));
+                template.category(), template.createdAt(), template.updatedAt(),
+                template.passwordChangedAt()));
     }
 
     private boolean tableExists(String table) throws SQLException {
@@ -159,7 +160,7 @@ class DaoIntegrationTest {
                 bytes(25, (byte) 6), bytes(12, (byte) 7),
                 bytes(26, (byte) 8), bytes(12, (byte) 9),
                 bytes(27, (byte) 10), bytes(12, (byte) 11),
-                Category.LOGIN, now, now);
+                Category.LOGIN, now, now, now);
     }
 
     private static AuditEvent newEvent(long userId, String eventType, Long entryId) {
