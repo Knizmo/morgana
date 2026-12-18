@@ -11,7 +11,8 @@ mvnw                                   text eol=lf
 *.bat  -text
 
 # Binary files: never touched, never diffed as text
-*.jar  binary
+*.jar   binary
+*.model binary
 *.png  binary
 *.jpg  binary
 *.ico  binary
