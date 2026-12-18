@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.LongFunction;
 import javax.sql.DataSource;
 
 /**
@@ -48,6 +49,17 @@ public final class VaultEntryDao {
             WHERE entry_id = ?
             """;
     private static final String DELETE_BY_ID = "DELETE FROM vault_entries WHERE entry_id = ?";
+    /**
+     * Next id for an explicit insert. {@code sqlite_sequence} for an AUTOINCREMENT table only ever
+     * grows, so a deleted id is never handed out again; the {@code MAX(entry_id)} term guards
+     * against a database whose sequence row is missing.
+     */
+    private static final String NEXT_ENTRY_ID = """
+            SELECT MAX(
+                       COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'vault_entries'), 0),
+                       COALESCE((SELECT MAX(entry_id) FROM vault_entries), 0)
+                   ) + 1
+            """;
 
     private final DataSource dataSource;
 
@@ -56,17 +68,57 @@ public final class VaultEntryDao {
     }
 
     /**
-     * Inserts an entry, ignoring {@link EncryptedEntry#entryId()} and the timestamps (the database
-     * assigns them).
+     * Inserts a new entry inside one transaction, with the {@code entry_id} known <em>before</em>
+     * the ciphertext is built.
      *
-     * @return the stored row, with generated id and timestamps
+     * <p>The {@code entry_id} is bound as GCM additional data (docs/CRYPTO_DESIGN.md Decision 1),
+     * so it must exist before encryption. This method reserves the next id inside
+     * {@code BEGIN IMMEDIATE}, hands it to {@code builder}, and inserts the returned row with that
+     * explicit id. The builder is where the session layer encrypts — this DAO never touches keys.
+     *
+     * <p>Any failure (builder exception, constraint violation, bad id) rolls the transaction back,
+     * so a half-built entry is never written.
+     *
+     * @param userId owner; the built entry must have the same {@code user_id}
+     * @param builder receives the reserved id and returns the fully encrypted entry
+     * @return the stored row, with database timestamps
      */
-    public EncryptedEntry insert(EncryptedEntry entry) throws SQLException {
-        Objects.requireNonNull(entry, "entry");
+    public EncryptedEntry insert(long userId, LongFunction<EncryptedEntry> builder)
+            throws SQLException {
+        Objects.requireNonNull(builder, "builder");
         long entryId;
-        try (Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(
-                        INSERT, Statement.RETURN_GENERATED_KEYS)) {
+        try (Connection connection = dataSource.getConnection()) {
+            try {
+                execute(connection, "BEGIN IMMEDIATE");
+                entryId = nextEntryId(connection);
+                EncryptedEntry entry;
+                try {
+                    entry = Objects.requireNonNull(builder.apply(entryId),
+                            "entry builder returned null");
+                } catch (RuntimeException e) {
+                    throw new SQLException("Entry builder failed; nothing was written", e);
+                }
+                if (entry.entryId() != entryId) {
+                    throw new IllegalArgumentException("Builder must use the reserved id "
+                            + entryId + ", got " + entry.entryId());
+                }
+                if (entry.userId() != userId) {
+                    throw new IllegalArgumentException("Builder returned user_id "
+                            + entry.userId() + ", expected " + userId);
+                }
+                insertRow(connection, entry);
+                execute(connection, "COMMIT");
+            } catch (SQLException | RuntimeException e) {
+                rollbackQuietly(connection);
+                throw e;
+            }
+        }
+        return findById(entryId).orElseThrow(
+                () -> new SQLException("Entry " + entryId + " disappeared after insert"));
+    }
+
+    private static void insertRow(Connection connection, EncryptedEntry entry) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(INSERT)) {
             statement.setLong(1, entry.userId());
             statement.setBytes(2, entry.serviceNameEnc());
             statement.setBytes(3, entry.serviceNameIv());
@@ -78,15 +130,31 @@ public final class VaultEntryDao {
             JdbcSupport.setBytesOrNull(statement, 9, entry.notesIv());
             statement.setString(10, entry.category().name());
             statement.executeUpdate();
-            try (ResultSet keys = statement.getGeneratedKeys()) {
-                if (!keys.next()) {
-                    throw new SQLException("INSERT INTO vault_entries returned no generated key");
-                }
-                entryId = keys.getLong(1);
-            }
         }
-        return findById(entryId).orElseThrow(
-                () -> new SQLException("Entry " + entryId + " disappeared after insert"));
+    }
+
+    private static long nextEntryId(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+                ResultSet resultSet = statement.executeQuery(NEXT_ENTRY_ID)) {
+            if (!resultSet.next()) {
+                throw new SQLException("Could not determine the next entry_id");
+            }
+            return resultSet.getLong(1);
+        }
+    }
+
+    private static void execute(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    private static void rollbackQuietly(Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ROLLBACK");
+        } catch (SQLException ignored) {
+            // No transaction was active; the original failure is what matters.
+        }
     }
 
     /** Finds an entry by primary key. */

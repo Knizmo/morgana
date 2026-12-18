@@ -51,7 +51,7 @@ class DaoIntegrationTest {
     @Test
     void deletingUserCascadesToEntriesAndAuditLogs() throws SQLException {
         User user = userDao.insert(newUser("alice"));
-        EncryptedEntry entry = entryDao.insert(newEntry(user.userId()));
+        EncryptedEntry entry = insertEntry(newEntry(user.userId()));
         auditLogDao.insert(newEvent(user.userId(), "CREATE_ENTRY", entry.entryId()));
 
         assertEquals(1, entryDao.findByUserId(user.userId()).size());
@@ -68,7 +68,7 @@ class DaoIntegrationTest {
     @Test
     void deletingEntryKeepsAuditLogAndNullsEntryId() throws SQLException {
         User user = userDao.insert(newUser("bob"));
-        EncryptedEntry entry = entryDao.insert(newEntry(user.userId()));
+        EncryptedEntry entry = insertEntry(newEntry(user.userId()));
         AuditEvent logged = auditLogDao.insert(newEvent(user.userId(), "CREATE_ENTRY",
                 entry.entryId()));
 
@@ -92,7 +92,7 @@ class DaoIntegrationTest {
         assertTrue(tableExists("audit_logs"));
         assertTrue(tableExists("schema_version"));
 
-        EncryptedEntry entry = entryDao.insert(newEntry(stored.userId()));
+        EncryptedEntry entry = insertEntry(newEntry(stored.userId()));
         assertEquals(1, entryDao.findByUserId(stored.userId()).size());
         assertEquals(entry.entryId(), entryDao.findById(entry.entryId()).orElseThrow().entryId());
     }
@@ -113,7 +113,7 @@ class DaoIntegrationTest {
         User user = userDao.insert(newUser("dave"));
         EncryptedEntry pending = newEntry(user.userId());
 
-        EncryptedEntry stored = entryDao.insert(pending);
+        EncryptedEntry stored = insertEntry(pending);
         EncryptedEntry reread = entryDao.findById(stored.entryId()).orElseThrow();
 
         assertArrayEquals(pending.serviceNameEnc(), reread.serviceNameEnc());
@@ -122,6 +122,17 @@ class DaoIntegrationTest {
         assertArrayEquals(pending.usernameIv(), reread.usernameIv());
         assertArrayEquals(pending.passwordEnc(), reread.passwordEnc());
         assertArrayEquals(pending.passwordIv(), reread.passwordIv());
+    }
+
+
+    /** Inserts through the real transactional path, stamping the reserved id. */
+    private EncryptedEntry insertEntry(EncryptedEntry template) throws SQLException {
+        return entryDao.insert(template.userId(), id -> new EncryptedEntry(id, template.userId(),
+                template.serviceNameEnc(), template.serviceNameIv(),
+                template.usernameEnc(), template.usernameIv(),
+                template.passwordEnc(), template.passwordIv(),
+                template.notesEnc(), template.notesIv(),
+                template.category(), template.createdAt(), template.updatedAt()));
     }
 
     private boolean tableExists(String table) throws SQLException {
