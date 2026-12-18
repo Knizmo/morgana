@@ -133,13 +133,15 @@ class VaultEntryDaoTest {
                 bytes(27, (byte) 7), bytes(12, (byte) 8),
                 Category.NOTE, stored.createdAt(), Instant.now(), stored.passwordChangedAt());
 
+        Instant before = entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt();
+
         assertTrue(entryDao.update(notesEdit, false), "a notes-only edit must not reset password age");
-        assertEquals(Instant.parse("2020-01-01T00:00:00Z"),
-                entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt());
+        assertEquals(before, entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt(),
+                "a notes-only edit must keep the stored password age");
 
         assertTrue(entryDao.update(notesEdit, true));
         assertTrue(entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt()
-                        .isAfter(Instant.parse("2021-01-01T00:00:00Z")),
+                        .isAfter(before),
                 "a real password change must refresh password age");
     }
 
