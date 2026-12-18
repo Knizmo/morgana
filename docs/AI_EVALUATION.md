@@ -82,10 +82,10 @@ SHA-256: c9f19cd42ff2ebd4178e4c3bdba3187da129fcb1ab7bf512c34ec9997248dd86
 size:    3,745,271 bytes
 ```
 
-Issue #11 must pin this SHA-256 as a constant, verify the file's hash before loading, and
-deserialise it with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) so a swapped or
-tampered model cannot run arbitrary code during Java deserialisation. Regenerating the model
-changes this hash, so update it here and in #11's constant together.
+Issue #11 pins this SHA-256 as `WekaPasswordClassifier.MODEL_SHA256`, verifies the file's hash
+before loading, and deserialises it with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`)
+so a swapped or tampered model cannot run arbitrary code during Java deserialisation. Regenerating
+the model changes this hash, so update it here and in that constant together.
 
 ## Limitations
 
