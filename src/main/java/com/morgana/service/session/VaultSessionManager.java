@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import javax.crypto.AEADBadTagException;
 import javax.sql.DataSource;
 
@@ -78,6 +79,7 @@ public final class VaultSessionManager implements AutoCloseable {
     private final Argon2Params creatingParams;
 
     private final Map<Long, DecryptedEntry> decryptedEntries = new LinkedHashMap<>();
+    private final List<Runnable> lockListeners = new CopyOnWriteArrayList<>();
     private User currentUser;
     private byte[] dek;
 
@@ -248,6 +250,33 @@ public final class VaultSessionManager implements AutoCloseable {
             auditFor(userId, EVENT_LOCK, null);
         } catch (SQLException ignored) {
             // Locking already happened; losing one audit row is preferable to staying unlocked.
+        }
+        fireLockListeners();
+    }
+
+    /**
+     * Registers a listener fired after any successful lock (explicit, inactivity timeout, or
+     * shutdown). The UI uses this to return to the Unlock screen.
+     *
+     * <p>Listeners run on the thread that locked; they must not block and must tolerate being
+     * called again after the next unlock/lock cycle.
+     */
+    public void addLockListener(Runnable listener) {
+        lockListeners.add(Objects.requireNonNull(listener, "listener"));
+    }
+
+    /** Removes a previously registered lock listener. */
+    public void removeLockListener(Runnable listener) {
+        lockListeners.remove(listener);
+    }
+
+    private void fireLockListeners() {
+        for (Runnable listener : lockListeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+                // A broken UI listener must not undo a completed lock.
+            }
         }
     }
 
