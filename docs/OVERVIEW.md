@@ -79,7 +79,7 @@ Morgana uses the [OWASP Top 10:2025](https://top10.owasp.org/2025/) as its secur
 
 ### AI Security Auditor
 
-- **Features:** length, Shannon entropy, character-class transitions, zxcvbn4j guess estimate, Levenshtein similarity to username and service name.
+- **Features** (`FeatureExtractor`, shared by training and runtime): length, character-class counts and transitions, Shannon entropy, zxcvbn4j guess estimate (log10). Levenshtein similarity to the username and service name is computed by the same class but used by the auditor as a penalty, not by the model (the training data has no usernames).
 - **Classifier:** Weka Random Forest → CRITICAL / WEAK / MODERATE / STRONG.
 - **Risk ranking:** class + in-memory reuse count + password age (from `passwordChangedAt`, which only moves when the password itself changes) + service sensitivity weight inferred in memory (e.g. Banking > Social > Entertainment).
 
