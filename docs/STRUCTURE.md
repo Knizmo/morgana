@@ -16,6 +16,7 @@ morgana/
 │   ├── workflows/ci.yml                      Knizmo   CI: ./mvnw verify on every PR (TZ=Asia/Tokyo)
 │   └── dependabot.yml                        Knizmo   weekly Maven + GitHub Actions update PRs
 ├── .gitignore                                Knizmo   (shared)
+├── .gitattributes                            Knizmo   line endings per file type (LF / CRLF / binary)
 ├── README.md                                 Knizmo   (shared)
 ├── packaging/                                Knizmo   jlink / jpackage scripts and resources
 ├── docs/
@@ -60,7 +61,7 @@ morgana/
 | --- | --- |
 | Yushi5058 (Cybersecurity) | `service/crypto`, `service/session`, `service/audit`, `dao`, `model`, `ui/auth`, `ui/vault`, `resources/db`, `docs/CRYPTO_DESIGN.md`, `docs/THREAT_MODEL.md` |
 | Knizmo (AI) | `service/auditor`, `ui/dashboard`, `ui/auditlog`, `resources/models`, `tools/training`, `docs/AI_EVALUATION.md` |
-| Knizmo (shared) | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/`, `.github/`, `.gitignore`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` |
+| Knizmo (shared) | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/`, `.github/`, `.gitignore`, `.gitattributes`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` |
 
 ## AI/Cybersecurity Interface
 
