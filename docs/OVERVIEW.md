@@ -110,5 +110,6 @@ The authoritative schema is `src/main/resources/db/migration/` (owned by Yushi50
 | Crypto | `javax.crypto` AES-256-GCM, Bouncy Castle (`bcprov-jdk18on`) Argon2id |
 | Password analysis | zxcvbn4j, Weka (`weka-stable`) |
 | Training labels | hashcat (dev-time only, not shipped) |
-| Build / tests | Maven, JUnit 5 |
+| Build / tests | Maven (via the checksum-pinned Maven Wrapper), JUnit 5 |
+| CI / supply chain | GitHub Actions (`./mvnw verify` on every PR), Dependabot, CycloneDX SBOM |
 | Packaging | `jlink` / `jpackage` |
