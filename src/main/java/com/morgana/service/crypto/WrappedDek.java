@@ -19,9 +19,10 @@ public record WrappedDek(byte[] encryptedDek, byte[] iv, byte[] kdfSalt, Argon2P
     public static final int SALT_LENGTH = 16;
 
     public WrappedDek {
-        if (encryptedDek == null || encryptedDek.length < CryptoService.DEK_LENGTH) {
+        if (encryptedDek == null || encryptedDek.length != CryptoService.WRAPPED_DEK_LENGTH) {
             throw new IllegalArgumentException(
-                    "encryptedDek must contain the wrapped DEK and its tag");
+                    "encryptedDek must be exactly " + CryptoService.WRAPPED_DEK_LENGTH
+                            + " bytes (32-byte DEK + 16-byte GCM tag)");
         }
         if (iv == null || iv.length != EncryptedPayload.IV_LENGTH) {
             throw new IllegalArgumentException(

@@ -56,7 +56,7 @@ The unwrapped DEK lives only in the unlocked session's volatile memory and is ze
 | Key size | 256-bit (32 bytes) — both KEK (wrapping) and DEK (entries) |
 | IV / nonce | **96-bit (12-byte), random per ciphertext**, `SecureRandom` |
 | Authentication tag | **128-bit** (GCM default `authTagLength=128`) |
-| AAD | `entry_id` **+ field label** for vault entries; `user_id` for DEK wrapping (see Decision 1) |
+| AAD | entries `morgana:v1:entry:<entry_id>|<field>`; DEK wrapping `morgana:v1:dek:<user_id>` (see Decision 1) |
 
 - Every encryption call generates a **fresh 12-byte IV**; IVs are stored alongside their ciphertext (own column). IV uniqueness within a key is the caller's responsibility and is guaranteed by `SecureRandom` over the 96-bit space (collision probability negligible at vault scale).
 - Any bit-flip in ciphertext, IV, or AAD — or a ciphertext copied to another row/user — causes decryption to fail with `AEADBadTagException`. There is no unauthenticated decryption path.
@@ -79,9 +79,11 @@ These five decisions are **frozen** for the Week 1 schema freeze. Issues #3 and 
 
   (Likewise `encrypted_dek` has its own `wrapped_dek_iv` in `users`.) Reusing an IV under the same key catastrophically leaks XOR of plaintexts and compromises GCM authentication — a single shared IV is forbidden.
 
-- **AAD binding:** the AAD is the **row identity *plus* the field**, never the row alone:
-  - Vault-entry ciphertexts: AAD = `entry_id` + field label (e.g. the bytes of `"entry_id|password_enc"`). A ciphertext moved to a different row fails (different `entry_id`); a ciphertext swapped **within the same row** (e.g. `password_enc` pasted over `username_enc`, together with its IV) also fails, because the field label in the AAD no longer matches the column being decrypted → cross-row **and** within-row ciphertext swapping is detected.
-  - DEK wrapping: AAD = `user_id`. A `wrapped_dek` copied between user rows fails to unwrap → cross-user ciphertext swapping is detected.
+- **AAD binding (exact format):** the AAD is domain-separated and versioned, and always covers **row identity *plus* field**:
+  - Vault-entry ciphertexts: `morgana:v1:entry:<entry_id>|<field_label>`, UTF-8, where `field_label` is the target column (`service_name_enc`, `username_enc`, `password_enc`, `notes_enc`) and `entry_id` is bound as a decimal long. A ciphertext moved to a different row fails (different id); a ciphertext swapped **within the same row** (e.g. `password_enc` pasted over `username_enc`, together with its IV) fails, because the field label no longer matches the column being decrypted.
+  - DEK wrapping: `morgana:v1:dek:<user_id>`, UTF-8. A `wrapped_dek` copied between user rows fails to unwrap.
+  - The `morgana:v1` prefix is a protocol/version tag: it prevents a ciphertext produced by one context (entry field, wrapped DEK, future backup format) from ever verifying under another.
+  - The field label is **required** — there is no overload that omits it. AAD must be known before encryption, which is why `entry_id` is reserved inside a transaction before the ciphertext is built (see #31).
 - **What AAD does *not* cover (accepted):** GCM provides no freshness. **Rollback** — restoring an older full copy of the database from a backup — is indistinguishable from the current state and is *not* detected (no server-side anchor exists in an offline app); it is listed as an accepted risk in THREAT_MODEL §3.1. To prevent a related hazard, **`entry_id` values are never reused**: the schema uses `AUTOINCREMENT` (§5), so a deleted row's ID cannot reappear and re-bind old ciphertext to new data.
 
 ### Decision 2 — Drop `verifier_hash`
@@ -98,7 +100,7 @@ These five decisions are **frozen** for the Week 1 schema freeze. Issues #3 and 
 
 ### Decision 4 — Encrypt `service_name`; Justify Plaintext `category`
 
-- **`service_name` is encrypted** as `service_name_enc` with its **own 12-byte IV** (`service_name_iv`) and **`entry_id` as AAD** (per Decision 1). Rationale: service names are high-value metadata — an attacker with only the SQLite file must not be able to enumerate which banks, exchanges, email providers, or work systems the user has accounts with. Username, password, and notes were already encrypted; leaving service names in plaintext would defeat the point.
+- **`service_name` is encrypted** as `service_name_enc` with its **own 12-byte IV** (`service_name_iv`) and AAD `morgana:v1:entry:<entry_id>|service_name_enc` (per Decision 1). Rationale: service names are high-value metadata — an attacker with only the SQLite file must not be able to enumerate which banks, exchanges, email providers, or work systems the user has accounts with. Username, password, and notes were already encrypted; leaving service names in plaintext would defeat the point.
 - **`category` stays in plaintext**, deliberately. It is a **small fixed enum** — `LOGIN`, `CARD`, `API_KEY`, `NOTE` (closed set, not free text). It means *entry type* only — **not** service sensitivity. Benefits:
   - SQL-level filtering (`WHERE category = 'CARD'`) and category counts / dashboard aggregates run directly in SQLite **without decrypting the entire vault** — a search or count would otherwise require full-decrypt, which is slow and needlessly expands plaintext exposure in memory.
   - No user- or service-specific information is revealed: the set of possible values is public knowledge and identical for every user.
