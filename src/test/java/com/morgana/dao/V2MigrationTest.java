@@ -60,6 +60,29 @@ class V2MigrationTest {
     }
 
     @Test
+    void entriesInsertedWithoutTheColumnStillGetAPasswordAge() throws Exception {
+        new MigrationRunner(database.dataSource()).migrate();
+        insertRawUser("insert-user");
+        try (Connection connection = database.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    INSERT INTO vault_entries (user_id, service_name_enc, service_name_iv,
+                        username_enc, username_iv, password_enc, password_iv, category)
+                    VALUES (1, randomblob(24), randomblob(12), randomblob(24), randomblob(12),
+                        randomblob(24), randomblob(12), 'LOGIN')
+                    """);
+        }
+        try (Connection connection = database.getConnection();
+                Statement statement = connection.createStatement();
+                ResultSet resultSet = statement.executeQuery(
+                        "SELECT password_changed_at FROM vault_entries")) {
+            assertTrue(resultSet.next());
+            assertTrue(resultSet.getString(1) != null,
+                    "the V2 trigger must fill password_changed_at for raw inserts");
+        }
+    }
+
+    @Test
     void migratingTwiceAppliesNothingMore() throws Exception {
         assertEquals(1, new MigrationRunner(database.dataSource()).migrate());
         assertEquals(0, new MigrationRunner(database.dataSource()).migrate());

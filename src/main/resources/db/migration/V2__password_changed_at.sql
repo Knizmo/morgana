@@ -20,6 +20,17 @@ ALTER TABLE vault_entries ADD COLUMN password_changed_at TIMESTAMP;
 
 UPDATE vault_entries SET password_changed_at = updated_at;
 
+-- The DAO writes the column explicitly, but keep the invariant at the database too:
+-- any insert that omits it (raw SQL, a future DAO) still gets a real timestamp instead
+-- of a NULL that the model would reject on read.
+CREATE TRIGGER IF NOT EXISTS vault_entries_password_age_insert
+AFTER INSERT ON vault_entries
+WHEN NEW.password_changed_at IS NULL
+BEGIN
+    UPDATE vault_entries SET password_changed_at = CURRENT_TIMESTAMP
+    WHERE entry_id = NEW.entry_id;
+END;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase
     ON users (username COLLATE NOCASE);
 
