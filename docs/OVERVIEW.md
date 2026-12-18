@@ -73,7 +73,7 @@ Design decisions being finalized in issue #2 (docs/CRYPTO_DESIGN.md) before the 
 
 ### AI Security Auditor
 
-- **Features:** length, Shannon entropy, character-class transitions, zxcvbn4j guess estimate, Levenshtein similarity to username and service name.
+- **Features** (`FeatureExtractor`, shared by training and runtime): length, character-class counts and transitions, Shannon entropy, zxcvbn4j guess estimate (log10). Levenshtein similarity to the username and service name is computed by the same class but used by the auditor as a penalty, not by the model (the training data has no usernames).
 - **Classifier:** Weka Random Forest → CRITICAL / WEAK / MODERATE / STRONG.
 - **Risk ranking:** class + in-memory reuse count + password age + service category weight (e.g. Banking > Social > Entertainment).
 
