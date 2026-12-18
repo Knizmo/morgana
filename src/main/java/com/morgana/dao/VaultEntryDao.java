@@ -25,10 +25,10 @@ import javax.sql.DataSource;
 public final class VaultEntryDao {
 
     private static final String INSERT = """
-            INSERT INTO vault_entries (user_id, service_name_enc, service_name_iv,
+            INSERT INTO vault_entries (entry_id, user_id, service_name_enc, service_name_iv,
                 username_enc, username_iv, password_enc, password_iv,
                 notes_enc, notes_iv, category)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String SELECT_COLUMNS = """
             SELECT entry_id, user_id, service_name_enc, service_name_iv,
@@ -119,16 +119,19 @@ public final class VaultEntryDao {
 
     private static void insertRow(Connection connection, EncryptedEntry entry) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(INSERT)) {
-            statement.setLong(1, entry.userId());
-            statement.setBytes(2, entry.serviceNameEnc());
-            statement.setBytes(3, entry.serviceNameIv());
-            statement.setBytes(4, entry.usernameEnc());
-            statement.setBytes(5, entry.usernameIv());
-            statement.setBytes(6, entry.passwordEnc());
-            statement.setBytes(7, entry.passwordIv());
-            JdbcSupport.setBytesOrNull(statement, 8, entry.notesEnc());
-            JdbcSupport.setBytesOrNull(statement, 9, entry.notesIv());
-            statement.setString(10, entry.category().name());
+            // The reserved id is written explicitly: the ciphertext AAD was built with it, so the
+            // row must carry exactly that id, not one SQLite picks again via AUTOINCREMENT.
+            statement.setLong(1, entry.entryId());
+            statement.setLong(2, entry.userId());
+            statement.setBytes(3, entry.serviceNameEnc());
+            statement.setBytes(4, entry.serviceNameIv());
+            statement.setBytes(5, entry.usernameEnc());
+            statement.setBytes(6, entry.usernameIv());
+            statement.setBytes(7, entry.passwordEnc());
+            statement.setBytes(8, entry.passwordIv());
+            JdbcSupport.setBytesOrNull(statement, 9, entry.notesEnc());
+            JdbcSupport.setBytesOrNull(statement, 10, entry.notesIv());
+            statement.setString(11, entry.category().name());
             statement.executeUpdate();
         }
     }

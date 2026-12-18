@@ -145,6 +145,20 @@ class VaultEntryDaoTest {
     }
 
     @Test
+    void reservedIdIsWrittenExplicitlyToTheRow() throws SQLException {
+        long[] reserved = new long[1];
+
+        EncryptedEntry stored = entryDao.insert(userId, id -> {
+            reserved[0] = id;
+            return withId(newEntry(userId, Category.LOGIN, false)).apply(id);
+        });
+
+        assertEquals(reserved[0], stored.entryId(),
+                "the id reserved for encryption must be the id written to the row");
+        assertEquals(reserved[0], entryDao.findById(stored.entryId()).orElseThrow().entryId());
+    }
+
+    @Test
     void deletedIdsAreNeverReused() throws SQLException {
         long first = entryDao.insert(userId,
                 withId(newEntry(userId, Category.LOGIN, false))).entryId();
