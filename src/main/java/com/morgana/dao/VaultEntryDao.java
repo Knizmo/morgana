@@ -27,13 +27,14 @@ public final class VaultEntryDao {
     private static final String INSERT = """
             INSERT INTO vault_entries (entry_id, user_id, service_name_enc, service_name_iv,
                 username_enc, username_iv, password_enc, password_iv,
-                notes_enc, notes_iv, category)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                notes_enc, notes_iv, category, password_changed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             """;
     private static final String SELECT_COLUMNS = """
             SELECT entry_id, user_id, service_name_enc, service_name_iv,
                    username_enc, username_iv, password_enc, password_iv,
-                   notes_enc, notes_iv, category, created_at, updated_at
+                   notes_enc, notes_iv, category, created_at, updated_at,
+                   password_changed_at
             FROM vault_entries
             """;
     private static final String SELECT_BY_ID = SELECT_COLUMNS + " WHERE entry_id = ?";
@@ -45,7 +46,9 @@ public final class VaultEntryDao {
                 username_enc = ?, username_iv = ?,
                 password_enc = ?, password_iv = ?,
                 notes_enc = ?, notes_iv = ?, category = ?,
-                updated_at = CURRENT_TIMESTAMP
+                updated_at = CURRENT_TIMESTAMP,
+                password_changed_at = CASE WHEN ? THEN CURRENT_TIMESTAMP
+                                           ELSE password_changed_at END
             WHERE entry_id = ?
             """;
     private static final String DELETE_BY_ID = "DELETE FROM vault_entries WHERE entry_id = ?";
@@ -190,9 +193,14 @@ public final class VaultEntryDao {
      * Updates every ciphertext/IV/category field of an existing entry and refreshes
      * {@code updated_at}. Ownership ({@code user_id}) and the row id are immutable.
      *
+     * <p>{@code passwordChangedAt} moves only when the caller says the password itself changed:
+     * ciphertexts are re-encrypted with a fresh IV on every update, so the DAO cannot tell by
+     * comparing bytes. Editing notes or the category must not reset the password's age.
+     *
+     * @param passwordChanged {@code true} only when the plaintext password differs
      * @return {@code true} if the entry existed and was updated
      */
-    public boolean update(EncryptedEntry entry) throws SQLException {
+    public boolean update(EncryptedEntry entry, boolean passwordChanged) throws SQLException {
         Objects.requireNonNull(entry, "entry");
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(UPDATE)) {
@@ -205,7 +213,8 @@ public final class VaultEntryDao {
             JdbcSupport.setBytesOrNull(statement, 7, entry.notesEnc());
             JdbcSupport.setBytesOrNull(statement, 8, entry.notesIv());
             statement.setString(9, entry.category().name());
-            statement.setLong(10, entry.entryId());
+            statement.setBoolean(10, passwordChanged);
+            statement.setLong(11, entry.entryId());
             return statement.executeUpdate() > 0;
         }
     }
@@ -233,6 +242,7 @@ public final class VaultEntryDao {
                 resultSet.getBytes("notes_iv"),
                 Category.valueOf(resultSet.getString("category")),
                 JdbcSupport.getInstant(resultSet, "created_at"),
-                JdbcSupport.getInstant(resultSet, "updated_at"));
+                JdbcSupport.getInstant(resultSet, "updated_at"),
+                JdbcSupport.getInstant(resultSet, "password_changed_at"));
     }
 }

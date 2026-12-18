@@ -1,0 +1,18 @@
+# Default: Git decides what is text and stores text files with LF
+* text=auto
+
+# Unix shell scripts and the files they read: always LF, even on Windows
+mvnw                                   text eol=lf
+.mvn/wrapper/maven-wrapper.properties  text eol=lf
+*.sh                                   text eol=lf
+
+# Windows scripts: stored exactly as written (CRLF), never converted
+*.cmd  -text
+*.bat  -text
+
+# Binary files: never touched, never diffed as text
+*.jar  binary
+*.png  binary
+*.jpg  binary
+*.ico  binary
+*.db   binary

@@ -49,7 +49,10 @@ Java 21 · JavaFX 21 (FXML + AtlantaFX) · SQLite (`sqlite-jdbc`) + HikariCP · 
 * git
 * hashcat (only needed to regenerate training labels for the AI model; not needed to build or run the app)
 
-Maven does not need to be installed. The repository includes the **Maven Wrapper** (`mvnw` / `mvnw.cmd`): it downloads Maven 3.9.16 on first use and refuses to run it unless its SHA-256 matches the one pinned in `.mvn/wrapper/maven-wrapper.properties`.
+Maven does not need to be installed. The repository includes the **Maven Wrapper** (`mvnw` / `mvnw.cmd`): it downloads the Maven version pinned in `.mvn/wrapper/maven-wrapper.properties` on first use and refuses to run it unless its SHA-256 matches the one pinned there.
+
+* **Windows:** use `.\mvnw.cmd` (PowerShell or cmd). Don't use `./mvnw` in Git Bash: Git Bash has no `unzip`, so the script downloads the `.tar.gz` build instead, whose checksum doesn't match and is rejected.
+* **Linux / macOS:** use `./mvnw`. It needs `unzip` (`sudo apt install unzip` if it's missing).
 
 #### Installing on Windows
 
@@ -58,7 +61,7 @@ Maven does not need to be installed. The repository includes the **Maven Wrapper
 
    ```powershell
    java -version   # 21.x
-   .\mvnw.cmd -v   # Apache Maven 3.9.16, running on Java 21
+   .\mvnw.cmd -v   # Apache Maven 3.x, running on Java 21
    ```
 
 The first build downloads Maven and all dependencies and can take a few minutes.

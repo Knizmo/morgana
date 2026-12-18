@@ -6,6 +6,8 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.Calendar;
+import java.util.TimeZone;
 
 /**
  * Small JDBC binding helpers shared by the DAOs — type mapping only, never SQL assembly.
@@ -27,9 +29,27 @@ final class JdbcSupport {
         }
     }
 
-    /** Reads a {@code TIMESTAMP} column as an {@link Instant}, preserving SQL {@code NULL}. */
+    /**
+     * Reads a {@code TIMESTAMP} column as an {@link Instant}.
+     *
+     * <p>SQLite's {@code CURRENT_TIMESTAMP} stores UTC text ({@code YYYY-MM-DD HH:MM:SS}). The
+     * timestamp is therefore read with an explicit UTC calendar: the default
+     * {@code getTimestamp(String)} interprets that text in the JVM's default zone, which shifts
+     * every value by the UTC offset (9 hours on a Tokyo machine).
+     *
+     * <p>A SQL {@code NULL} is a data-integrity error, not a normal state: the v1 schema declares
+     * every timestamp {@code NOT NULL}, so returning {@code null} would only defer the failure to a
+     * record constructor as an opaque {@link NullPointerException}.
+     *
+     * @throws SQLException if the column is {@code NULL} or cannot be parsed
+     */
     static Instant getInstant(ResultSet resultSet, String column) throws SQLException {
-        Timestamp timestamp = resultSet.getTimestamp(column);
-        return timestamp == null ? null : timestamp.toInstant();
+        Timestamp timestamp = resultSet.getTimestamp(column,
+                Calendar.getInstance(TimeZone.getTimeZone("UTC")));
+        if (timestamp == null) {
+            throw new SQLException("Missing timestamp in column '" + column
+                    + "' (data integrity error)");
+        }
+        return timestamp.toInstant();
     }
 }

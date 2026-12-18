@@ -172,8 +172,9 @@ class VaultSessionManagerTest {
                 stored.serviceNameEnc(), stored.serviceNameIv(),
                 stored.passwordEnc(), stored.passwordIv(),
                 stored.usernameEnc(), stored.usernameIv(),
-                null, null, stored.category(), stored.createdAt(), stored.updatedAt());
-        assertTrue(new VaultEntryDao(database.dataSource()).update(swapped));
+                null, null, stored.category(), stored.createdAt(), stored.updatedAt(),
+                stored.passwordChangedAt());
+        assertTrue(new VaultEntryDao(database.dataSource()).update(swapped, false));
 
         session.lock();
         assertThrows(VaultTamperedException.class, () -> session.unlock(USERNAME,
@@ -241,7 +242,7 @@ class VaultSessionManagerTest {
         long foreignEntryId = entryDao.insert(other.userId(), id -> new EncryptedEntry(id,
                 other.userId(), new byte[24], new byte[12], new byte[24], new byte[12],
                 new byte[24], new byte[12], null, null, Category.LOGIN, Instant.now(),
-                Instant.now())).entryId();
+                Instant.now(), Instant.now())).entryId();
 
         assertTrue(session.getEntry(foreignEntryId).isEmpty());
         assertTrue(session.getEntries().stream()
@@ -281,7 +282,8 @@ class VaultSessionManagerTest {
         entryDao.update(new EncryptedEntry(stored.entryId(), stored.userId(),
                 tampered, stored.serviceNameIv(), stored.usernameEnc(), stored.usernameIv(),
                 stored.passwordEnc(), stored.passwordIv(), stored.notesEnc(), stored.notesIv(),
-                stored.category(), stored.createdAt(), stored.updatedAt()));
+                stored.category(), stored.createdAt(), stored.updatedAt(),
+                stored.passwordChangedAt()), false);
 
         session.lock();
         VaultTamperedException failure = assertThrows(VaultTamperedException.class,
@@ -345,6 +347,38 @@ class VaultSessionManagerTest {
                 .map(AuditEvent::eventType).toList();
         assertTrue(events.containsAll(List.of("VAULT_CREATED", "CREATE_ENTRY",
                 "UPDATE_ENTRY", "DELETE_ENTRY", "LOCK")));
+    }
+
+    @Test
+    void passwordAgeMovesOnlyWhenThePasswordActuallyChanges() throws Exception {
+        session.createVault(USERNAME, "master-password".toCharArray());
+        DecryptedEntry created = session.createEntry("Service", "bob", "pw".toCharArray(),
+                null, Category.LOGIN);
+        Instant originalAge = created.passwordChangedAt();
+
+        DecryptedEntry notesEdited = session.updateEntry(created.entryId(), "Service", "bob",
+                "pw".toCharArray(), "new notes".toCharArray(), Category.NOTE);
+        assertEquals(originalAge, notesEdited.passwordChangedAt(),
+                "editing notes must not reset the password age");
+
+        setPasswordAge(created.entryId(), "2020-01-01 00:00:00");
+        DecryptedEntry passwordEdited = session.updateEntry(created.entryId(), "Service", "bob",
+                "new-pw".toCharArray(), "new notes".toCharArray(), Category.NOTE);
+
+        assertTrue(passwordEdited.passwordChangedAt().isAfter(Instant.parse("2021-01-01T00:00:00Z")),
+                "a password change must refresh the password age");
+        session.lock();
+        session.unlock(USERNAME, "master-password".toCharArray());
+        assertTrue(session.getEntry(created.entryId()).orElseThrow().passwordChangedAt()
+                .isAfter(Instant.parse("2021-01-01T00:00:00Z")));
+    }
+
+    private void setPasswordAge(long entryId, String utcText) throws SQLException {
+        try (java.sql.Connection connection = database.dataSource().getConnection();
+                java.sql.Statement statement = connection.createStatement()) {
+            statement.execute("UPDATE vault_entries SET password_changed_at = '" + utcText
+                    + "' WHERE entry_id = " + entryId);
+        }
     }
 
     @Test
