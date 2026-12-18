@@ -129,7 +129,13 @@ public final class MigrationRunner {
         }
     }
 
-    /** Splits a DDL script on semicolons after dropping {@code --} line comments. */
+    /**
+     * Splits a DDL script into statements.
+     *
+     * <p>Naively splitting on {@code ;} breaks trigger bodies ({@code BEGIN ... SELECT RAISE(...);
+     * END;}), so the scanner tracks quoted strings and {@code BEGIN}/{@code END} blocks and only
+     * splits at a top-level semicolon. {@code --} line comments are dropped first.
+     */
     static List<String> splitStatements(String script) {
         StringBuilder withoutComments = new StringBuilder();
         for (String line : script.split("\\R")) {
@@ -138,14 +144,94 @@ public final class MigrationRunner {
             }
             withoutComments.append(line).append('\n');
         }
+        String sql = withoutComments.toString();
         List<String> statements = new ArrayList<>();
-        for (String part : withoutComments.toString().split(";")) {
-            String sql = part.strip();
-            if (!sql.isEmpty()) {
-                statements.add(sql);
+        StringBuilder current = new StringBuilder();
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        int blockDepth = 0;
+        int index = 0;
+        while (index < sql.length()) {
+            char c = sql.charAt(index);
+            if (inSingleQuote) {
+                current.append(c);
+                if (c == '\'') {
+                    inSingleQuote = false;
+                }
+                index++;
+                continue;
             }
+            if (inDoubleQuote) {
+                current.append(c);
+                if (c == '"') {
+                    inDoubleQuote = false;
+                }
+                index++;
+                continue;
+            }
+            if (c == '\'') {
+                inSingleQuote = true;
+                current.append(c);
+                index++;
+                continue;
+            }
+            if (c == '"') {
+                inDoubleQuote = true;
+                current.append(c);
+                index++;
+                continue;
+            }
+            if (isWordStart(sql, index)) {
+                String word = readWord(sql, index);
+                if (word.equalsIgnoreCase("BEGIN")) {
+                    blockDepth++;
+                    current.append(word);
+                    index += word.length();
+                    continue;
+                }
+                if (word.equalsIgnoreCase("END") && blockDepth > 0) {
+                    blockDepth--;
+                    current.append(word);
+                    index += word.length();
+                    continue;
+                }
+            }
+            if (c == ';' && blockDepth == 0) {
+                addStatement(statements, current.toString());
+                current.setLength(0);
+                index++;
+                continue;
+            }
+            current.append(c);
+            index++;
         }
+        addStatement(statements, current.toString());
         return statements;
+    }
+
+    private static void addStatement(List<String> statements, String sql) {
+        String statement = sql.strip();
+        if (!statement.isEmpty()) {
+            statements.add(statement);
+        }
+    }
+
+    private static boolean isWordStart(String sql, int index) {
+        char c = sql.charAt(index);
+        if (!Character.isLetter(c)) {
+            return false;
+        }
+        return index == 0 || !Character.isLetterOrDigit(sql.charAt(index - 1))
+                && sql.charAt(index - 1) != '_';
+    }
+
+    private static String readWord(String sql, int index) {
+        int end = index;
+        while (end < sql.length()
+                && (Character.isLetterOrDigit(sql.charAt(end)) || sql.charAt(end) == '_')) {
+            end++;
+        }
+        return sql.substring(index, end);
     }
 
     static List<Migration> discoverMigrations() {

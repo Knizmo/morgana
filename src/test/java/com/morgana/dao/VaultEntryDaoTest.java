@@ -105,9 +105,9 @@ class VaultEntryDaoTest {
                 stored.serviceNameEnc(), stored.serviceNameIv(),
                 stored.usernameEnc(), stored.usernameIv(),
                 newPassword, newPasswordIv,
-                null, null, Category.API_KEY, stored.createdAt(), Instant.now());
+                null, null, Category.API_KEY, stored.createdAt(), Instant.now(), Instant.now());
 
-        assertTrue(entryDao.update(changed));
+        assertTrue(entryDao.update(changed, true));
 
         EncryptedEntry reread = entryDao.findById(stored.entryId()).orElseThrow();
         assertArrayEquals(newPassword, reread.passwordEnc());
@@ -118,7 +118,31 @@ class VaultEntryDaoTest {
         assertFalse(entryDao.update(new EncryptedEntry(stored.entryId() + 1000, stored.userId(),
                 stored.serviceNameEnc(), stored.serviceNameIv(), stored.usernameEnc(),
                 stored.usernameIv(), newPassword, newPasswordIv, null, null, Category.API_KEY,
-                stored.createdAt(), Instant.now())));
+                stored.createdAt(), Instant.now(), Instant.now()), true));
+    }
+
+    @Test
+    void passwordAgeMovesOnlyWhenThePasswordChanges() throws SQLException {
+        EncryptedEntry stored = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false)));
+        setPasswordAge(stored.entryId(), "2020-01-01 00:00:00");
+        EncryptedEntry notesEdit = new EncryptedEntry(stored.entryId(), stored.userId(),
+                stored.serviceNameEnc(), stored.serviceNameIv(),
+                stored.usernameEnc(), stored.usernameIv(),
+                stored.passwordEnc(), stored.passwordIv(),
+                bytes(27, (byte) 7), bytes(12, (byte) 8),
+                Category.NOTE, stored.createdAt(), Instant.now(), stored.passwordChangedAt());
+
+        Instant before = entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt();
+
+        assertTrue(entryDao.update(notesEdit, false), "a notes-only edit must not reset password age");
+        assertEquals(before, entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt(),
+                "a notes-only edit must keep the stored password age");
+
+        assertTrue(entryDao.update(notesEdit, true));
+        assertTrue(entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt()
+                        .isAfter(before),
+                "a real password change must refresh password age");
     }
 
     @Test
@@ -192,7 +216,8 @@ class VaultEntryDaoTest {
                             payload.ciphertext(), payload.iv(),
                             payload.ciphertext(), payload.iv(),
                             payload.ciphertext(), payload.iv(),
-                            null, null, Category.LOGIN, Instant.now(), Instant.now());
+                            null, null, Category.LOGIN, Instant.now(), Instant.now(),
+                            Instant.now());
                 } catch (GeneralSecurityException e) {
                     throw new IllegalStateException(e);
                 }
@@ -218,7 +243,15 @@ class VaultEntryDaoTest {
                 bytes(26, (byte) 5), bytes(12, (byte) 6),
                 withNotes ? bytes(27, (byte) 7) : null,
                 withNotes ? bytes(12, (byte) 8) : null,
-                category, now, now);
+                category, now, now, now);
+    }
+
+    private void setPasswordAge(long entryId, String utcText) throws SQLException {
+        try (java.sql.Connection connection = database.dataSource().getConnection();
+                java.sql.Statement statement = connection.createStatement()) {
+            statement.execute("UPDATE vault_entries SET password_changed_at = '" + utcText
+                    + "' WHERE entry_id = " + entryId);
+        }
     }
 
     /** Builder that stamps the reserved id onto a template row (the DAO contract). */
@@ -228,7 +261,8 @@ class VaultEntryDaoTest {
                 template.usernameEnc(), template.usernameIv(),
                 template.passwordEnc(), template.passwordIv(),
                 template.notesEnc(), template.notesIv(),
-                template.category(), template.createdAt(), template.updatedAt());
+                template.category(), template.createdAt(), template.updatedAt(),
+                template.passwordChangedAt());
     }
 
     private static User newUser(String username) {

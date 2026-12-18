@@ -356,7 +356,7 @@ public final class VaultSessionManager implements AutoCloseable {
 
         DecryptedEntry decrypted = new DecryptedEntry(stored.entryId(), serviceName, username,
                 password.clone(), notes == null ? null : notes.clone(), category,
-                stored.updatedAt());
+                stored.updatedAt(), stored.passwordChangedAt());
         decryptedEntries.put(decrypted.entryId(), decrypted);
         audit(EVENT_CREATE_ENTRY, decrypted.entryId());
         return decrypted;
@@ -382,16 +382,21 @@ public final class VaultSessionManager implements AutoCloseable {
         }
 
         long ownerId = currentUser.userId();
+        // Ciphertexts change on every write (fresh IV), so the only reliable signal is the
+        // plaintext comparison made here where the previous password is still available.
+        boolean passwordChanged = !Arrays.equals(existing.password(), password);
         EncryptedEntry replacement = encryptEntry(entryId, ownerId, serviceName, username,
                 password, notes, category);
-        boolean updated = entryDao.update(replacement);
+        boolean updated = entryDao.update(replacement, passwordChanged);
         if (!updated) {
             throw new SQLException("Entry " + entryId + " disappeared during the update");
         }
+        EncryptedEntry stored = entryDao.findById(entryId).orElseThrow(
+                () -> new SQLException("Entry " + entryId + " disappeared after the update"));
 
         DecryptedEntry decrypted = new DecryptedEntry(entryId, serviceName, username,
                 password.clone(), notes == null ? null : notes.clone(), category,
-                Instant.now());
+                stored.updatedAt(), stored.passwordChangedAt());
         wipeEntry(decryptedEntries.put(entryId, decrypted));
         audit(EVENT_UPDATE_ENTRY, entryId);
         return decrypted;
@@ -442,7 +447,7 @@ public final class VaultSessionManager implements AutoCloseable {
                     passwordField.ciphertext(), passwordField.iv(),
                     notesField == null ? null : notesField.ciphertext(),
                     notesField == null ? null : notesField.iv(),
-                    category, now, now);
+                    category, now, now, now);
         } finally {
             // Plaintext copies of the secret fields must not outlive the encryption call.
             CryptoService.wipe(passwordBytes);
@@ -462,7 +467,7 @@ public final class VaultSessionManager implements AutoCloseable {
                 : decryptChars(key, entry.notesEnc(), entry.notesIv(), entry.entryId(),
                         FIELD_NOTES);
         return new DecryptedEntry(entry.entryId(), serviceName, username, password, notes,
-                entry.category(), entry.updatedAt());
+                entry.category(), entry.updatedAt(), entry.passwordChangedAt());
     }
 
     /** Decrypts a field whose plaintext is a display string (service name, username). */

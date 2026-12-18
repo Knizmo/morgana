@@ -127,7 +127,7 @@ Column-level preview of the frozen v1 schema reflecting all five decisions. Issu
 | Column | Type | Notes |
 | --- | --- | --- |
 | `user_id` | INTEGER PK | AAD for DEK wrapping |
-| `username` | TEXT | Local identifier (single-user MVP) |
+| `username` | TEXT | Local identifier (single-user MVP); unique **case-insensitively** (V2, #34) and never blank |
 | `kdf_salt` | BLOB (16 bytes) | Argon2id salt, per user |
 | `argon2_params` | TEXT | Stored params incl. version, e.g. `v=19,m=65536,t=3,p=1` (upgrade-capable; validated at unlock) |
 | `encrypted_dek` | BLOB | DEK wrapped by KEK, AES-256-GCM |
@@ -149,6 +149,7 @@ Column-level preview of the frozen v1 schema reflecting all five decisions. Issu
 | `notes_enc` | BLOB | Encrypted |
 | `notes_iv` | BLOB (12 bytes) | Own IV (Decision 1) |
 | `category` | TEXT | **Plaintext** fixed enum: `LOGIN`, `CARD`, `API_KEY`, `NOTE` (Decision 4) |
+| `password_changed_at` | TIMESTAMP | When the password last changed (added in V2, #34). Refreshed only when the plaintext password differs; notes/category edits leave it untouched. Drives the auditor's password-age score. |
 | `created_at` / `updated_at` | TIMESTAMP | `updated_at` drives password-age checks |
 
 > Removed by decision: `verifier_hash` (users), `blind_pwd_hmac` (vault_entries).
