@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.morgana.model.AuditEvent;
+import com.morgana.model.EncryptedEntry;
 import com.morgana.model.User;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -55,7 +56,8 @@ class AuditLogDaoTest {
     @Test
     void insertWithRiskScoreAndEntryReferenceRoundTrips() throws SQLException {
         VaultEntryDao entryDao = new VaultEntryDao(database.dataSource());
-        long entryId = entryDao.insert(TestEntries.newEntry(userId)).entryId();
+        EncryptedEntry template = TestEntries.newEntry(userId);
+        long entryId = entryDao.insert(userId, TestEntries.withId(template)).entryId();
 
         AuditEvent stored = auditLogDao.insert(newEvent(userId, "CREATE_ENTRY", 87, entryId));
 
@@ -128,6 +130,16 @@ class AuditLogDaoTest {
             return new com.morgana.model.EncryptedEntry(0, userId,
                     new byte[20], iv, new byte[20], iv, new byte[20], iv, null, null,
                     com.morgana.model.Category.LOGIN, now, now);
+        }
+
+        private static java.util.function.LongFunction<com.morgana.model.EncryptedEntry> withId(
+                com.morgana.model.EncryptedEntry template) {
+            return id -> new com.morgana.model.EncryptedEntry(id, template.userId(),
+                    template.serviceNameEnc(), template.serviceNameIv(),
+                    template.usernameEnc(), template.usernameIv(),
+                    template.passwordEnc(), template.passwordIv(),
+                    template.notesEnc(), template.notesIv(),
+                    template.category(), template.createdAt(), template.updatedAt());
         }
     }
 }

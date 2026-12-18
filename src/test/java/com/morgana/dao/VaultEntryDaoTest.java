@@ -4,16 +4,22 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.morgana.model.Category;
 import com.morgana.model.EncryptedEntry;
 import com.morgana.model.User;
+import com.morgana.service.crypto.CryptoService;
+import com.morgana.service.crypto.EncryptedPayload;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.LongFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,7 +52,7 @@ class VaultEntryDaoTest {
     void insertAndFindByIdRoundTripAllCiphertextBytes() throws SQLException {
         EncryptedEntry pending = newEntry(userId, Category.CARD, true);
 
-        EncryptedEntry stored = entryDao.insert(pending);
+        EncryptedEntry stored = entryDao.insert(userId, withId(pending));
 
         assertTrue(stored.entryId() > 0);
         EncryptedEntry found = entryDao.findById(stored.entryId()).orElseThrow();
@@ -64,7 +70,8 @@ class VaultEntryDaoTest {
 
     @Test
     void entryWithoutNotesKeepsNoteColumnsNull() throws SQLException {
-        EncryptedEntry stored = entryDao.insert(newEntry(userId, Category.LOGIN, false));
+        EncryptedEntry stored = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false)));
 
         EncryptedEntry found = entryDao.findById(stored.entryId()).orElseThrow();
         assertNull(found.notesEnc());
@@ -74,9 +81,11 @@ class VaultEntryDaoTest {
     @Test
     void findByUserIdListsOnlyThatUsersEntriesInOrder() throws SQLException {
         long otherUserId = userDao.insert(newUser("bob")).userId();
-        long first = entryDao.insert(newEntry(userId, Category.LOGIN, false)).entryId();
-        long second = entryDao.insert(newEntry(userId, Category.API_KEY, false)).entryId();
-        entryDao.insert(newEntry(otherUserId, Category.NOTE, false));
+        long first = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false))).entryId();
+        long second = entryDao.insert(userId,
+                withId(newEntry(userId, Category.API_KEY, false))).entryId();
+        entryDao.insert(otherUserId, withId(newEntry(otherUserId, Category.NOTE, false)));
 
         List<EncryptedEntry> entries = entryDao.findByUserId(userId);
 
@@ -88,7 +97,8 @@ class VaultEntryDaoTest {
 
     @Test
     void updateRewritesCiphertextFieldsAndRefreshesTimestamp() throws SQLException {
-        EncryptedEntry stored = entryDao.insert(newEntry(userId, Category.LOGIN, false));
+        EncryptedEntry stored = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false)));
         byte[] newPassword = bytes(32, (byte) 42);
         byte[] newPasswordIv = bytes(12, (byte) 43);
         EncryptedEntry changed = new EncryptedEntry(stored.entryId(), stored.userId(),
@@ -113,12 +123,91 @@ class VaultEntryDaoTest {
 
     @Test
     void deleteByIdRemovesEntry() throws SQLException {
-        EncryptedEntry stored = entryDao.insert(newEntry(userId, Category.NOTE, false));
+        EncryptedEntry stored = entryDao.insert(userId,
+                withId(newEntry(userId, Category.NOTE, false)));
 
         assertTrue(entryDao.deleteById(stored.entryId()));
 
         assertTrue(entryDao.findById(stored.entryId()).isEmpty());
         assertFalse(entryDao.deleteById(stored.entryId()));
+    }
+
+    @Test
+    void builderFailureWritesNothingAndConsumesNoId() throws SQLException {
+        assertThrows(SQLException.class, () -> entryDao.insert(userId, id -> {
+            throw new IllegalStateException("boom");
+        }));
+
+        assertTrue(entryDao.findByUserId(userId).isEmpty(), "no row may survive a failed builder");
+        assertEquals(1, entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false))).entryId(),
+                "the failed insert must not consume an id");
+    }
+
+    @Test
+    void reservedIdIsWrittenExplicitlyToTheRow() throws SQLException {
+        long[] reserved = new long[1];
+
+        EncryptedEntry stored = entryDao.insert(userId, id -> {
+            reserved[0] = id;
+            return withId(newEntry(userId, Category.LOGIN, false)).apply(id);
+        });
+
+        assertEquals(reserved[0], stored.entryId(),
+                "the id reserved for encryption must be the id written to the row");
+        assertEquals(reserved[0], entryDao.findById(stored.entryId()).orElseThrow().entryId());
+    }
+
+    @Test
+    void deletedIdsAreNeverReused() throws SQLException {
+        long first = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false))).entryId();
+        assertTrue(entryDao.deleteById(first));
+
+        long second = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false))).entryId();
+
+        assertTrue(second > first, "AUTOINCREMENT ids must not be recycled after a delete");
+    }
+
+    @Test
+    void entryEncryptedWithTheRealIdDecryptsAfterReopeningTheDatabase() throws Exception {
+        Path file = tempDir.resolve("reopen.db");
+        byte[] dek = CryptoService.generateDek();
+        byte[] plaintext = "hunter2-truly-secret".getBytes(StandardCharsets.UTF_8);
+        long ownerId;
+        long entryId;
+
+        try (DatabaseConfig config = DatabaseConfig.forFile(file)) {
+            new MigrationRunner(config.dataSource()).migrate();
+            UserDao users = new UserDao(config.dataSource());
+            VaultEntryDao entries = new VaultEntryDao(config.dataSource());
+            ownerId = users.insert(newUser("reopen")).userId();
+
+            EncryptedEntry stored = entries.insert(ownerId, id -> {
+                try {
+                    EncryptedPayload payload = CryptoService.encrypt(dek, plaintext,
+                            String.valueOf(id));
+                    return new EncryptedEntry(id, ownerId,
+                            payload.ciphertext(), payload.iv(),
+                            payload.ciphertext(), payload.iv(),
+                            payload.ciphertext(), payload.iv(),
+                            null, null, Category.LOGIN, Instant.now(), Instant.now());
+                } catch (GeneralSecurityException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            entryId = stored.entryId();
+        }
+
+        try (DatabaseConfig reopened = DatabaseConfig.forFile(file)) {
+            VaultEntryDao entries = new VaultEntryDao(reopened.dataSource());
+            EncryptedEntry stored = entries.findById(entryId).orElseThrow();
+            byte[] decrypted = CryptoService.decrypt(dek, stored.passwordEnc(),
+                    stored.passwordIv(), String.valueOf(entryId));
+            assertArrayEquals(plaintext, decrypted);
+        }
+        CryptoService.wipe(dek);
     }
 
     private static EncryptedEntry newEntry(long userId, Category category, boolean withNotes) {
@@ -130,6 +219,16 @@ class VaultEntryDaoTest {
                 withNotes ? bytes(27, (byte) 7) : null,
                 withNotes ? bytes(12, (byte) 8) : null,
                 category, now, now);
+    }
+
+    /** Builder that stamps the reserved id onto a template row (the DAO contract). */
+    private static LongFunction<EncryptedEntry> withId(EncryptedEntry template) {
+        return id -> new EncryptedEntry(id, template.userId(),
+                template.serviceNameEnc(), template.serviceNameIv(),
+                template.usernameEnc(), template.usernameIv(),
+                template.passwordEnc(), template.passwordIv(),
+                template.notesEnc(), template.notesIv(),
+                template.category(), template.createdAt(), template.updatedAt());
     }
 
     private static User newUser(String username) {
