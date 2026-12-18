@@ -186,8 +186,8 @@ class VaultEntryDaoTest {
 
             EncryptedEntry stored = entries.insert(ownerId, id -> {
                 try {
-                    EncryptedPayload payload = CryptoService.encrypt(dek, plaintext,
-                            String.valueOf(id));
+                    EncryptedPayload payload = CryptoService.encrypt(dek, plaintext, id,
+                            "password_enc");
                     return new EncryptedEntry(id, ownerId,
                             payload.ciphertext(), payload.iv(),
                             payload.ciphertext(), payload.iv(),
@@ -204,7 +204,7 @@ class VaultEntryDaoTest {
             VaultEntryDao entries = new VaultEntryDao(reopened.dataSource());
             EncryptedEntry stored = entries.findById(entryId).orElseThrow();
             byte[] decrypted = CryptoService.decrypt(dek, stored.passwordEnc(),
-                    stored.passwordIv(), String.valueOf(entryId));
+                    stored.passwordIv(), entryId, "password_enc");
             assertArrayEquals(plaintext, decrypted);
         }
         CryptoService.wipe(dek);

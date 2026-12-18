@@ -7,16 +7,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import javax.crypto.AEADBadTagException;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 
-/** Covers every acceptance criterion of the CryptoService issue. */
+/** Covers every acceptance criterion of the CryptoService issue (#4, #32). */
 class CryptoServiceTest {
 
-    private static final String USER_ID = "1";
-    private static final String ENTRY_ID = "42";
+    private static final long USER_ID = 1L;
+    private static final long ENTRY_ID = 42L;
     private static final String FIELD = "password_enc";
 
     @Test
@@ -29,7 +33,8 @@ class CryptoServiceTest {
                 ENTRY_ID, FIELD);
 
         assertArrayEquals(plaintext, decrypted);
-        assertFalse(Arrays.equals(plaintext, payload.ciphertext()), "ciphertext must not equal plaintext");
+        assertFalse(Arrays.equals(plaintext, payload.ciphertext()),
+                "ciphertext must not equal plaintext");
         assertEquals(12, payload.iv().length);
     }
 
@@ -78,13 +83,41 @@ class CryptoServiceTest {
                 ENTRY_ID, FIELD);
 
         assertThrows(AEADBadTagException.class, () -> CryptoService.decrypt(dek,
-                payload.ciphertext(), payload.iv(), "999", FIELD));
+                payload.ciphertext(), payload.iv(), ENTRY_ID + 1, FIELD));
+        // Within-row swap: the password ciphertext pasted over the username column.
         assertThrows(AEADBadTagException.class, () -> CryptoService.decrypt(dek,
                 payload.ciphertext(), payload.iv(), ENTRY_ID, "username_enc"));
-        // 3-argument overload binds AAD = entryId only.
-        EncryptedPayload plainAad = CryptoService.encrypt(dek, "secret".getBytes(UTF_8), ENTRY_ID);
+        // Notes column swap likewise.
         assertThrows(AEADBadTagException.class, () -> CryptoService.decrypt(dek,
-                plainAad.ciphertext(), plainAad.iv(), "999"));
+                payload.ciphertext(), payload.iv(), ENTRY_ID, "notes_enc"));
+    }
+
+    @Test
+    void aadFormatMatchesTheDocumentedContract() {
+        assertEquals("morgana:v1:entry:42|password_enc",
+                new String(CryptoService.entryAad(42L, "password_enc"), UTF_8));
+        assertEquals("morgana:v1:dek:7", new String(CryptoService.userAad(7L), UTF_8));
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.entryAad(42L, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.entryAad(42L, " "));
+    }
+
+    @Test
+    void legacyUnprefixedAadIsRejected() throws Exception {
+        byte[] dek = CryptoService.generateDek();
+        byte[] plaintext = "legacy".getBytes(UTF_8);
+        // Simulates a ciphertext produced by the pre-#32 format (AAD = bare entry id).
+        byte[] iv = new byte[12];
+        Arrays.fill(iv, (byte) 5);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(dek, "AES"),
+                new GCMParameterSpec(128, iv));
+        cipher.updateAAD(String.valueOf(ENTRY_ID).getBytes(UTF_8));
+        byte[] legacy = cipher.doFinal(plaintext);
+
+        assertThrows(AEADBadTagException.class,
+                () -> CryptoService.decrypt(dek, legacy, iv, ENTRY_ID, FIELD));
     }
 
     @Test
@@ -102,23 +135,27 @@ class CryptoServiceTest {
                 () -> CryptoService.unwrapDek(wrongPassword, wrapped, USER_ID));
         // Same password, wrong user AAD -> also fails.
         assertThrows(AEADBadTagException.class,
-                () -> CryptoService.unwrapDek(correctPassword, wrapped, "2"));
+                () -> CryptoService.unwrapDek(correctPassword, wrapped, USER_ID + 1));
     }
 
     @Test
-    void masterPasswordChangeRewrapsDekWithoutTouchingEntries() throws Exception {
+    void masterPasswordChangeRewrapsDekAndUpgradesParameters() throws Exception {
         byte[] dek = CryptoService.generateDek();
         byte[] plaintext = "entry survives password change".getBytes(UTF_8);
         EncryptedPayload entry = CryptoService.encrypt(dek, plaintext, ENTRY_ID, FIELD);
         char[] oldPassword = "old master password".toCharArray();
         char[] newPassword = "new master password".toCharArray();
+        Argon2Params weak = new Argon2Params(8192, 1, 1, 32);
 
-        WrappedDek before = CryptoService.wrapDek(dek, oldPassword, USER_ID);
+        WrappedDek before = CryptoService.wrapDek(dek, oldPassword, USER_ID, weak);
+        assertEquals(weak, before.params());
         WrappedDek after = CryptoService.changeMasterPassword(oldPassword, newPassword, before,
                 USER_ID);
 
         assertFalse(Arrays.equals(before.kdfSalt(), after.kdfSalt()), "fresh salt expected");
         assertFalse(Arrays.equals(before.iv(), after.iv()), "fresh IV expected");
+        assertEquals(Argon2Params.DEFAULT, after.params(),
+                "password change must upgrade stored parameters");
 
         byte[] dekAfter = CryptoService.unwrapDek(newPassword, after, USER_ID);
         assertArrayEquals(dek, dekAfter);
@@ -126,6 +163,44 @@ class CryptoServiceTest {
                 entry.iv(), ENTRY_ID, FIELD));
         assertThrows(AEADBadTagException.class,
                 () -> CryptoService.unwrapDek(oldPassword, after, USER_ID));
+    }
+
+    @Test
+    void wrappedDekLengthMustBeExactlyFortyEightBytes() {
+        byte[] salt = new byte[16];
+        byte[] iv = new byte[12];
+        assertDoesNotThrow(() -> new WrappedDek(new byte[48], iv, salt, Argon2Params.DEFAULT));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WrappedDek(new byte[47], iv, salt, Argon2Params.DEFAULT));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WrappedDek(new byte[49], iv, salt, Argon2Params.DEFAULT));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WrappedDek(new byte[32], iv, salt, Argon2Params.DEFAULT));
+    }
+
+    @Test
+    void storedArgon2ParamsRoundTripAndRejectBadValues() {
+        Argon2Params params = new Argon2Params(131072, 4, 2, 32);
+
+        assertEquals(params, Argon2Params.fromStorageString(params.toStorageString()));
+        assertEquals(Argon2Params.DEFAULT,
+                Argon2Params.fromStorageString("v=19,m=65536,t=3,p=1"));
+        assertEquals(32, Argon2Params.fromStorageString("v=19,m=65536,t=3,p=1,h=32").hashLength());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString("v=16,m=65536,t=3,p=1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString("v=19,m=999999999,t=3,p=1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString("v=19,m=65536,t=3,p=1,x=9"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString("v=19,m=65536,t=3"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString("v=19,m=abc,t=3,p=1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString("garbage"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Argon2Params.fromStorageString(" "));
     }
 
     @Test
@@ -170,5 +245,64 @@ class CryptoServiceTest {
         assertEquals(32, second.length);
         assertNotEquals(Arrays.toString(first), Arrays.toString(second));
         assertFalse(Arrays.equals(first, second));
+    }
+
+    @Test
+    void derivedSaltMustBeSixteenBytes() {
+        char[] password = "x".toCharArray();
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.deriveKek(password, new byte[8], Argon2Params.DEFAULT));
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.deriveKek(password, new byte[17], Argon2Params.DEFAULT));
+    }
+
+    @Test
+    void fieldCiphertextIsNotValidUnderAnotherDek() throws Exception {
+        byte[] dek = CryptoService.generateDek();
+        byte[] otherDek = CryptoService.generateDek();
+        EncryptedPayload payload = CryptoService.encrypt(dek, "secret".getBytes(UTF_8),
+                ENTRY_ID, FIELD);
+
+        assertThrows(AEADBadTagException.class, () -> CryptoService.decrypt(otherDek,
+                payload.ciphertext(), payload.iv(), ENTRY_ID, FIELD));
+    }
+
+    @Test
+    void serviceDoesNotWipeCallerOwnedBuffers() throws Exception {
+        char[] password = "caller owns this".toCharArray();
+        char[] copy = password.clone();
+        byte[] dek = CryptoService.generateDek();
+
+        WrappedDek wrapped = CryptoService.wrapDek(dek, password, USER_ID);
+        CryptoService.unwrapDek(password, wrapped, USER_ID);
+
+        assertArrayEquals(copy, password,
+                "the service must not wipe caller-owned arrays; the caller does that");
+        assertEquals(32, dek.length, "the caller-owned DEK must survive the calls");
+        assertTrue(Arrays.equals(dek, CryptoService.unwrapDek(password, wrapped, USER_ID)));
+    }
+
+    @Test
+    void unsupportedCipherParametersAreRejectedEarly() {
+        byte[] dek = CryptoService.generateDek();
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.encrypt(new byte[16], "x".getBytes(UTF_8), ENTRY_ID, FIELD));
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.wrapDek(new byte[16], "x".toCharArray(), USER_ID));
+    }
+
+    @Test
+    void payloadRejectsWrongIvLength() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new EncryptedPayload(new byte[16], new byte[11]));
+        assertThrows(IllegalArgumentException.class,
+                () -> new EncryptedPayload(new byte[0], new byte[12]));
+    }
+
+    /** Sanity: GCM tag bytes constant matches the documented 128-bit tag. */
+    @Test
+    void tagConstantsMatchSpecification() {
+        assertEquals(16, CryptoService.GCM_TAG_BYTES);
+        assertEquals(48, CryptoService.WRAPPED_DEK_LENGTH);
     }
 }

@@ -51,8 +51,15 @@ public final class CryptoService {
     /** GCM authentication tag length in bits. */
     public static final int GCM_TAG_BITS = 128;
 
+    /** GCM authentication tag length in bytes. */
+    public static final int GCM_TAG_BYTES = GCM_TAG_BITS / 8;
+
+    /** Exact size of a wrapped DEK: the 32-byte DEK plus the 16-byte tag. */
+    public static final int WRAPPED_DEK_LENGTH = DEK_LENGTH + GCM_TAG_BYTES;
+
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final String KEY_ALGORITHM = "AES";
+    private static final String AAD_PREFIX = "morgana:v1:";
     private static final String AAD_SEPARATOR = "|";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -122,7 +129,7 @@ public final class CryptoService {
      * Generates a 16-byte salt and wraps {@code dek} under a KEK derived from
      * {@code masterPassword} with {@link Argon2Params#DEFAULT}.
      */
-    public static WrappedDek wrapDek(byte[] dek, char[] masterPassword, String userId)
+    public static WrappedDek wrapDek(byte[] dek, char[] masterPassword, long userId)
             throws GeneralSecurityException {
         return wrapDek(dek, masterPassword, userId, Argon2Params.DEFAULT);
     }
@@ -132,7 +139,7 @@ public final class CryptoService {
      * 12-byte IV are generated on every call; {@code userId} is bound as AAD so the wrapped DEK
      * cannot be moved to another user row.
      */
-    public static WrappedDek wrapDek(byte[] dek, char[] masterPassword, String userId,
+    public static WrappedDek wrapDek(byte[] dek, char[] masterPassword, long userId,
             Argon2Params params) throws GeneralSecurityException {
         Objects.requireNonNull(dek, "dek");
         Objects.requireNonNull(masterPassword, "masterPassword");
@@ -159,7 +166,7 @@ public final class CryptoService {
      * @throws javax.crypto.AEADBadTagException if the password is wrong or the wrapped DEK, its IV,
      *         or the {@code userId} AAD was tampered with
      */
-    public static byte[] unwrapDek(char[] masterPassword, WrappedDek wrapped, String userId)
+    public static byte[] unwrapDek(char[] masterPassword, WrappedDek wrapped, long userId)
             throws GeneralSecurityException {
         Objects.requireNonNull(masterPassword, "masterPassword");
         Objects.requireNonNull(wrapped, "wrapped");
@@ -178,15 +185,17 @@ public final class CryptoService {
      *
      * <p>This is the whole master-password change: vault entries stay encrypted under the unchanged
      * DEK, so no entry is touched. The unwrapped DEK used in between is zeroed before returning.
+     * The new wrap always uses {@link Argon2Params#DEFAULT}, so a password change also upgrades a
+     * vault that still carries older, weaker stored parameters.
      *
      * @throws javax.crypto.AEADBadTagException if {@code oldPassword} cannot unwrap
      *         {@code current}
      */
     public static WrappedDek changeMasterPassword(char[] oldPassword, char[] newPassword,
-            WrappedDek current, String userId) throws GeneralSecurityException {
+            WrappedDek current, long userId) throws GeneralSecurityException {
         byte[] dek = unwrapDek(oldPassword, current, userId);
         try {
-            return wrapDek(dek, newPassword, userId, current.params());
+            return wrapDek(dek, newPassword, userId, Argon2Params.DEFAULT);
         } finally {
             wipe(dek);
         }
@@ -195,21 +204,18 @@ public final class CryptoService {
     // --- Vault field encryption ------------------------------------------------------------
 
     /**
-     * Encrypts one vault field with {@code entry_id} bound as AAD (AAD = {@code entryId}).
+     * Encrypts one vault field.
      *
+     * <p>AAD is mandatory and domain-separated (docs/CRYPTO_DESIGN.md Decision 1):
+     * {@code morgana:v1:entry:<entryId>|<fieldLabel>}. The entry id stops cross-row swaps; the
+     * fixed field label stops a ciphertext being moved between columns of the same row; the
+     * versioned prefix stops cross-protocol reuse.
+     *
+     * @param entryId id of the row that will store this ciphertext (never {@code null})
+     * @param fieldLabel the target column, e.g. {@code password_enc}
      * @return ciphertext plus its own fresh 12-byte IV
      */
-    public static EncryptedPayload encrypt(byte[] dek, byte[] plaintext, String entryId)
-            throws GeneralSecurityException {
-        return encrypt(dek, plaintext, entryId, null);
-    }
-
-    /**
-     * Encrypts one vault field with AAD = {@code entryId + "|" + fieldLabel}, as required by
-     * docs/CRYPTO_DESIGN.md Decision 1 (e.g. {@code "42|password_enc"}). The field label prevents a
-     * ciphertext from being swapped between columns of the same row.
-     */
-    public static EncryptedPayload encrypt(byte[] dek, byte[] plaintext, String entryId,
+    public static EncryptedPayload encrypt(byte[] dek, byte[] plaintext, long entryId,
             String fieldLabel) throws GeneralSecurityException {
         Objects.requireNonNull(dek, "dek");
         Objects.requireNonNull(plaintext, "plaintext");
@@ -224,18 +230,13 @@ public final class CryptoService {
         return new EncryptedPayload(ciphertext, iv);
     }
 
-    /** Decrypts a field encrypted with {@link #encrypt(byte[], byte[], String)}. */
-    public static byte[] decrypt(byte[] dek, byte[] ciphertext, byte[] iv, String entryId)
-            throws GeneralSecurityException {
-        return decrypt(dek, ciphertext, iv, entryId, null);
-    }
-
     /**
-     * Decrypts a field encrypted with {@link #encrypt(byte[], byte[], String, String)}.
+     * Decrypts one vault field.
      *
-     * @throws javax.crypto.AEADBadTagException on any ciphertext, IV, or AAD mismatch
+     * @throws javax.crypto.AEADBadTagException on any ciphertext, IV, entry id, or field-label
+     *         mismatch
      */
-    public static byte[] decrypt(byte[] dek, byte[] ciphertext, byte[] iv, String entryId,
+    public static byte[] decrypt(byte[] dek, byte[] ciphertext, byte[] iv, long entryId,
             String fieldLabel) throws GeneralSecurityException {
         Objects.requireNonNull(dek, "dek");
         Objects.requireNonNull(ciphertext, "ciphertext");
@@ -249,16 +250,18 @@ public final class CryptoService {
 
     // --- AAD helpers -----------------------------------------------------------------------
 
-    /** AAD for a vault field: {@code entryId + "|" + fieldLabel} as UTF-8. */
-    public static byte[] entryAad(String entryId, String fieldLabel) {
-        Objects.requireNonNull(entryId, "entryId");
-        String aad = fieldLabel == null ? entryId : entryId + AAD_SEPARATOR + fieldLabel;
-        return aad.getBytes(StandardCharsets.UTF_8);
+    /** AAD for a vault field: {@code morgana:v1:entry:<entryId>|<fieldLabel>} as UTF-8. */
+    public static byte[] entryAad(long entryId, String fieldLabel) {
+        if (fieldLabel == null || fieldLabel.isBlank()) {
+            throw new IllegalArgumentException("fieldLabel must not be blank");
+        }
+        return (AAD_PREFIX + "entry:" + entryId + AAD_SEPARATOR + fieldLabel)
+                .getBytes(StandardCharsets.UTF_8);
     }
 
-    /** AAD for DEK wrapping: the owning user id as UTF-8. */
-    public static byte[] userAad(String userId) {
-        return Objects.requireNonNull(userId, "userId").getBytes(StandardCharsets.UTF_8);
+    /** AAD for DEK wrapping: {@code morgana:v1:dek:<userId>} as UTF-8. */
+    public static byte[] userAad(long userId) {
+        return (AAD_PREFIX + "dek:" + userId).getBytes(StandardCharsets.UTF_8);
     }
 
     // --- Memory hygiene --------------------------------------------------------------------
