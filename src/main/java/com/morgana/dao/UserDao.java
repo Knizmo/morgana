@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.LongFunction;
 import javax.sql.DataSource;
 
 /**
@@ -24,12 +25,20 @@ public final class UserDao {
             INSERT INTO users (username, kdf_salt, argon2_params, encrypted_dek, wrapped_dek_iv)
             VALUES (?, ?, ?, ?, ?)
             """;
+    private static final String INSERT_WITH_ID = """
+            INSERT INTO users (user_id, username, kdf_salt, argon2_params, encrypted_dek,
+                wrapped_dek_iv)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """;
+    private static final String NEXT_USER_ID =
+            "SELECT COALESCE(MAX(user_id), 0) + 1 FROM users";
     private static final String SELECT_COLUMNS = """
             SELECT user_id, username, kdf_salt, argon2_params, encrypted_dek, wrapped_dek_iv,
                    created_at, updated_at
             FROM users
             """;
     private static final String SELECT_BY_ID = SELECT_COLUMNS + " WHERE user_id = ?";
+    private static final String SELECT_FIRST = SELECT_COLUMNS + " ORDER BY user_id LIMIT 1";
     private static final String SELECT_BY_USERNAME = SELECT_COLUMNS + " WHERE username = ?";
     private static final String UPDATE_WRAPPED_DEK = """
             UPDATE users
@@ -73,6 +82,80 @@ public final class UserDao {
                 () -> new SQLException("User " + userId + " disappeared after insert"));
     }
 
+    /**
+     * Inserts the single local vault user inside one transaction, with {@code user_id} known
+     * <em>before</em> the DEK is wrapped.
+     *
+     * <p>The DEK-wrapping AAD is {@code morgana:v1:dek:<user_id>} (docs/CRYPTO_DESIGN.md Decision 1),
+     * so the id must exist before encryption — the same ordering problem entries have (see
+     * {@link VaultEntryDao#insert(long, java.util.function.LongFunction)}). The builder receives the
+     * reserved id, wraps the DEK with it, and returns the finished row; any failure rolls back.
+     *
+     * @param builder receives the reserved id and returns the row to insert
+     * @return the stored row, with database timestamps
+     */
+    public User insert(LongFunction<User> builder) throws SQLException {
+        Objects.requireNonNull(builder, "builder");
+        long userId;
+        try (Connection connection = dataSource.getConnection()) {
+            try {
+                execute(connection, "BEGIN IMMEDIATE");
+                userId = nextUserId(connection);
+                User user;
+                try {
+                    user = Objects.requireNonNull(builder.apply(userId),
+                            "user builder returned null");
+                } catch (RuntimeException e) {
+                    throw new SQLException("User builder failed; nothing was written", e);
+                }
+                if (user.userId() != userId) {
+                    throw new IllegalArgumentException("Builder must use the reserved id "
+                            + userId + ", got " + user.userId());
+                }
+                try (PreparedStatement statement =
+                        connection.prepareStatement(INSERT_WITH_ID)) {
+                    statement.setLong(1, user.userId());
+                    statement.setString(2, user.username());
+                    statement.setBytes(3, user.kdfSalt());
+                    statement.setString(4, user.argon2Params());
+                    statement.setBytes(5, user.encryptedDek());
+                    statement.setBytes(6, user.wrappedDekIv());
+                    statement.executeUpdate();
+                }
+                execute(connection, "COMMIT");
+            } catch (SQLException | RuntimeException e) {
+                rollbackQuietly(connection);
+                throw e;
+            }
+        }
+        return findById(userId).orElseThrow(
+                () -> new SQLException("User " + userId + " disappeared after insert"));
+    }
+
+    private static long nextUserId(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+                ResultSet resultSet = statement.executeQuery(NEXT_USER_ID)) {
+            if (!resultSet.next()) {
+                throw new SQLException("Could not determine the next user_id");
+            }
+            return resultSet.getLong(1);
+        }
+    }
+
+    private static void execute(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    private static void rollbackQuietly(Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ROLLBACK");
+        } catch (SQLException ignored) {
+            // No transaction was active; the original failure is what matters.
+        }
+    }
+
     /** Finds a user by primary key. */
     public Optional<User> findById(long userId) throws SQLException {
         try (Connection connection = dataSource.getConnection();
@@ -81,6 +164,15 @@ public final class UserDao {
             try (ResultSet resultSet = statement.executeQuery()) {
                 return resultSet.next() ? Optional.of(map(resultSet)) : Optional.empty();
             }
+        }
+    }
+
+    /** Finds the single local vault user, if the vault has been created. */
+    public Optional<User> findFirst() throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(SELECT_FIRST);
+                ResultSet resultSet = statement.executeQuery()) {
+            return resultSet.next() ? Optional.of(map(resultSet)) : Optional.empty();
         }
     }
 
