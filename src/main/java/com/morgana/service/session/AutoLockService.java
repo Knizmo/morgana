@@ -72,7 +72,7 @@ public final class AutoLockService implements AutoCloseable {
             return thread;
         });
         long period = TICK_INTERVAL.toMillis();
-        scheduler.scheduleAtFixedRate(this::tick, period, period, TimeUnit.MILLISECONDS);
+        scheduler.scheduleAtFixedRate(this::runScheduledTick, period, period, TimeUnit.MILLISECONDS);
         installShutdownHook();
     }
 
@@ -89,6 +89,22 @@ public final class AutoLockService implements AutoCloseable {
     /** @return the time of the last recorded activity */
     public Instant lastActivity() {
         return lastActivity;
+    }
+
+    /**
+     * Body of the scheduled task.
+     *
+     * <p>{@code ScheduledExecutorService.scheduleAtFixedRate} cancels <b>all</b> future runs if the
+     * task throws once, which would leave the vault unlocked forever (fail-open). Swallowing no
+     * error type here and locking directly keeps the timer alive and fails closed if anything in
+     * the tick path breaks — a listener, {@code lock()}, or the clock itself.
+     */
+    void runScheduledTick() {
+        try {
+            tick();
+        } catch (Throwable failure) {
+            session.lock();
+        }
     }
 
     /**

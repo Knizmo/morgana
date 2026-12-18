@@ -1,6 +1,7 @@
 package com.morgana.service.session;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -142,6 +143,21 @@ class AutoLockServiceTest {
     }
 
     @Test
+    void aThrowingTickFailsClosedAndTheTimerKeepsWorking() throws Exception {
+        clock.failNextInstant(new IllegalStateException("clock exploded"));
+
+        assertDoesNotThrow(autoLock::runScheduledTick,
+                "the scheduled task must swallow the failure, not cancel the schedule");
+        assertFalse(session.isUnlocked(), "a broken tick must lock the vault, never fail open");
+
+        session.unlock(USERNAME, "master-password".toCharArray());
+        clock.advance(Duration.ofMinutes(2));
+
+        assertDoesNotThrow(autoLock::runScheduledTick);
+        assertFalse(session.isUnlocked(), "the next scheduled tick must still run and lock");
+    }
+
+    @Test
     void tickingWhileLockedIsSafeAndDoesNotThrow() {
         session.lock();
         clock.advance(Duration.ofHours(1));
@@ -182,9 +198,14 @@ class AutoLockServiceTest {
     private static final class MutableClock extends Clock {
 
         private Instant now;
+        private RuntimeException nextFailure;
 
         private MutableClock(Instant start) {
             this.now = start;
+        }
+
+        void failNextInstant(RuntimeException failure) {
+            this.nextFailure = failure;
         }
 
         void advance(Duration duration) {
@@ -203,6 +224,11 @@ class AutoLockServiceTest {
 
         @Override
         public Instant instant() {
+            if (nextFailure != null) {
+                RuntimeException failure = nextFailure;
+                nextFailure = null;
+                throw failure;
+            }
             return now;
         }
     }
