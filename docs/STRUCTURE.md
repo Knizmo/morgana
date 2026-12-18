@@ -40,7 +40,7 @@ morgana/
     │   │   │   ├── crypto/                   Yushi5058  CryptoService (Argon2id, DEK wrap, AES-GCM)
     │   │   │   ├── session/                  Yushi5058  VaultSessionManager, auto-lock, memory wiping, clipboard, password generator, backup
     │   │   │   ├── audit/                    Yushi5058  AuditService (event logging, read-only query API)
-    │   │   │   ├── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, ModelLoader
+    │   │   │   ├── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, PasswordFeatures, ModelLoader
 │   │   │   └── importer/                 Knizmo     Bitwarden / Proton Pass / Chrome / Firefox import parsers (#38)
     │   │   └── ui/
     │   │       ├── common/                   Knizmo     navigation, theme, background Task helpers (shared shell)
