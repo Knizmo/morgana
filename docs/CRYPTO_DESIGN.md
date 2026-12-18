@@ -56,7 +56,7 @@ The unwrapped DEK lives only in the unlocked session's volatile memory and is ze
 | Key size | 256-bit (32 bytes) — both KEK (wrapping) and DEK (entries) |
 | IV / nonce | **96-bit (12-byte), random per ciphertext**, `SecureRandom` |
 | Authentication tag | **128-bit** (GCM default `authTagLength=128`) |
-| AAD | entries `morgana:v1:entry:<entry_id>|<field>`; DEK wrapping `morgana:v1:dek:<user_id>` (see Decision 1) |
+| AAD | entries `morgana:v1:entry:<entry_id>\|<field>`; DEK wrapping `morgana:v1:dek:<user_id>` (see Decision 1) |
 
 - Every encryption call generates a **fresh 12-byte IV**; IVs are stored alongside their ciphertext (own column). IV uniqueness within a key is the caller's responsibility and is guaranteed by `SecureRandom` over the 96-bit space (collision probability negligible at vault scale).
 - Any bit-flip in ciphertext, IV, or AAD — or a ciphertext copied to another row/user — causes decryption to fail with `AEADBadTagException`. There is no unauthenticated decryption path.
@@ -160,7 +160,7 @@ Column-level preview of the frozen v1 schema reflecting all five decisions. Issu
 | --- | --- | --- |
 | `log_id` | INTEGER PK | |
 | `user_id` | INTEGER FK → users | `ON DELETE CASCADE` |
-| `event_type` | TEXT | e.g. `UNLOCK`, `LOCK`, `CREATE_ENTRY`, `COPY_PASSWORD`, `FAILED_UNLOCK` |
+| `event_type` | TEXT | e.g. `UNLOCK`, `UNLOCK_FAILED`, `LOCK`, `TAMPER_DETECTED`, `CREATE_ENTRY`, `COPY_PASSWORD` |
 | `risk_score` | INTEGER | Snapshot of auditor risk at event time (nullable) |
 | `entry_id` | INTEGER FK → vault_entries | Nullable, **`ON DELETE SET NULL`** (log rows survive entry deletion); no secret material |
 | `created_at` | TIMESTAMP | |

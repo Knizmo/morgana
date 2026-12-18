@@ -19,7 +19,8 @@
 | `service/auditor` | Knizmo |
 | `ui/dashboard`, `ui/auditlog` | Knizmo |
 | `src/main/resources/models`, `tools/training` | Knizmo |
-| `docs/AI_EVALUATION.md` | Knizmo |
+| `service/importer`, `ui/importer` | Knizmo |
+| `docs/AI_EVALUATION.md`, `docs/OWASP_TOP10.md` | Knizmo |
 | `pom.xml`, `.gitignore`, `.gitattributes`, `.github/` (CI, Dependabot), `.mvn/`, `mvnw`, `mvnw.cmd`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` | Knizmo (shared) |
 | `src/test/...` | Same owner as the code under test |
 

@@ -1,6 +1,7 @@
 # Morgana — Threat Model
 
 > Companion document: [CRYPTO_DESIGN.md](CRYPTO_DESIGN.md).
+> Security baseline: [OWASP Top 10:2025 mapping](OWASP_TOP10.md) — how each risk category is covered and by which issue.
 > Scope: application-level threat model for the Morgana desktop vault (Java 21 / JavaFX, local SQLite database, no server component).
 
 ## 1. Zero-Knowledge Design Principle

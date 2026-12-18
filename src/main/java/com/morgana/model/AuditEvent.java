@@ -12,7 +12,7 @@ import java.util.Objects;
  *
  * @param logId {@code audit_logs.log_id} (0 before insert)
  * @param userId owning {@code users.user_id}
- * @param eventType event name, e.g. {@code UNLOCK}, {@code COPY_PASSWORD}, {@code FAILED_UNLOCK}
+ * @param eventType event name, e.g. {@code UNLOCK}, {@code UNLOCK_FAILED}, {@code COPY_PASSWORD}
  * @param riskScore optional auditor risk snapshot
  * @param entryId optional related vault entry
  * @param createdAt event time

@@ -24,6 +24,7 @@ morgana/
 │   ├── STRUCTURE.md                          Knizmo
 │   ├── WORKFLOW.md                           Knizmo
 │   ├── AI_EVALUATION.md                      Knizmo
+│   ├── OWASP_TOP10.md                        Knizmo   OWASP Top 10:2025 mapping (rules → issues)
 │   ├── CRYPTO_DESIGN.md                      Yushi5058
 │   └── THREAT_MODEL.md                       Yushi5058
 ├── tools/
@@ -39,13 +40,15 @@ morgana/
     │   │   │   ├── crypto/                   Yushi5058  CryptoService (Argon2id, DEK wrap, AES-GCM)
     │   │   │   ├── session/                  Yushi5058  VaultSessionManager, auto-lock, memory wiping, clipboard, password generator, backup
     │   │   │   ├── audit/                    Yushi5058  AuditService (event logging, read-only query API)
-    │   │   │   └── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, ModelLoader
+    │   │   │   ├── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, ModelLoader
+│   │   │   └── importer/                 Knizmo     Bitwarden / Proton Pass / Chrome / Firefox import parsers (#38)
     │   │   └── ui/
     │   │       ├── common/                   Knizmo     navigation, theme, background Task helpers (shared shell)
     │   │       ├── auth/                     Yushi5058  Unlock / create-vault screen
     │   │       ├── vault/                    Yushi5058  Vault Manager
     │   │       ├── dashboard/                Knizmo     Security Health Dashboard
-    │   │       └── auditlog/                 Knizmo     Audit log viewer
+    │   │       ├── auditlog/                 Knizmo     Audit log viewer
+│   │       └── importer/                 Knizmo     Import wizard: file chooser, preview, confirm (#38)
     │   └── resources/
     │       ├── db/migration/                 Yushi5058  versioned SQL migrations (migration-lock)
     │       ├── models/                       Knizmo     trained Weka model (auditor.model)
@@ -60,7 +63,7 @@ morgana/
 | Owner | Paths |
 | --- | --- |
 | Yushi5058 (Cybersecurity) | `service/crypto`, `service/session`, `service/audit`, `dao`, `model`, `ui/auth`, `ui/vault`, `resources/db`, `docs/CRYPTO_DESIGN.md`, `docs/THREAT_MODEL.md` |
-| Knizmo (AI) | `service/auditor`, `ui/dashboard`, `ui/auditlog`, `resources/models`, `tools/training`, `docs/AI_EVALUATION.md` |
+| Knizmo (AI) | `service/auditor`, `service/importer`, `ui/dashboard`, `ui/auditlog`, `ui/importer`, `resources/models`, `tools/training`, `docs/AI_EVALUATION.md`, `docs/OWASP_TOP10.md` |
 | Knizmo (shared) | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/`, `.github/`, `.gitignore`, `.gitattributes`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` |
 
 ## AI/Cybersecurity Interface
@@ -76,6 +79,8 @@ SQLite ─ DAOs ─ CryptoService ─ VaultSessionManager
                                   recordAudit(score) ◄── risk score snapshot ◄── SecurityAuditorService
 ```
 
-- **Provided by Cybersecurity:** `model.DecryptedEntry` (transient record: id, service name, username, password as `char[]`, category, `updatedAt`) returned by `VaultSessionManager` only while the vault is unlocked; read-only `model.AuditEvent` records from `AuditService` for the audit-log viewer, which also accepts the audit run's risk score to store as a snapshot.
+- **Provided by Cybersecurity:** `VaultSessionManager` returns `List<DecryptedEntry>` only while the vault is unlocked (otherwise `VaultLockedException`); locking zeroes the DEK and every cached secret. `model.DecryptedEntry` is a transient record: `entryId`, `serviceName`, `username`, `char[] password`, `char[] notes` (may be `null`), `category`, `updatedAt`, `passwordChangedAt`. Read-only `model.AuditEvent` records come from `AuditService` for the audit-log viewer, which also accepts the audit run's risk score to store as a snapshot.
+- **Array ownership:** the `char[]` password and notes arrays are the session's live cache. Callers (UI, auditor, importer) only **read** them: they never modify or wipe them and never keep them after `lock()`, which wipes them.
 - **Consumed by AI:** `SecurityAuditorService` scores a `List<DecryptedEntry>` and returns classifications and a ranked remediation list. Reuse detection happens in memory over that list; nothing password-derived is persisted.
+- **Writes from the AI side** (the importer, #38) go through `VaultSessionManager.createEntry`, never through DAOs.
 - **Rules:** AI code never imports `dao`, `service/crypto` or touches key material. Cybersecurity code never imports `service/auditor`. Changes to `DecryptedEntry` or `AuditEvent` are made by Yushi5058 via an issue requested by Knizmo.
