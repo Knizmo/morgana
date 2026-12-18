@@ -87,8 +87,10 @@ public final class VaultSessionManager implements AutoCloseable {
     }
 
     /**
-     * @param creatingParams KDF parameters for vault creation and password changes; tests use
-     *     cheaper parameters, production uses {@link Argon2Params#DEFAULT}
+     * @param creatingParams KDF parameters used when <b>creating</b> the vault; a master-password
+     *     change always re-wraps with {@link Argon2Params#DEFAULT} inside
+     *     {@link CryptoService#changeMasterPassword}. Tests pass cheaper parameters; production uses
+     *     the default.
      */
     public VaultSessionManager(DataSource dataSource, Argon2Params creatingParams) {
         Objects.requireNonNull(dataSource, "dataSource");
@@ -300,6 +302,12 @@ public final class VaultSessionManager implements AutoCloseable {
     // --- Read API (the AI/cybersec interface) ----------------------------------------------
 
     /**
+     * Returns a snapshot of the decrypted vault.
+     *
+     * <p>The returned records are the live cache entries: their {@code char[]} password/notes
+     * arrays are the same arrays {@link #lock()} wipes. Callers (UI, AI auditor) must not modify or
+     * wipe them, and must not retain them after locking or after the next vault change.
+     *
      * @return an immutable snapshot of the decrypted vault
      * @throws VaultLockedException if the vault is locked
      */
@@ -309,6 +317,11 @@ public final class VaultSessionManager implements AutoCloseable {
     }
 
     /**
+     * Returns one decrypted entry from the live cache.
+     *
+     * <p>The same array-ownership contract as {@link #getEntries()} applies: do not modify or wipe
+     * the password/notes arrays, and do not retain them past {@link #lock()}.
+     *
      * @return the decrypted entry, or empty if this vault has no such entry
      * @throws VaultLockedException if the vault is locked
      */
@@ -410,23 +423,31 @@ public final class VaultSessionManager implements AutoCloseable {
     private EncryptedEntry encryptEntry(long entryId, long ownerId, String serviceName,
             String username, char[] password, char[] notes, Category category)
             throws GeneralSecurityException {
-        EncryptedPayload serviceNameField = CryptoService.encrypt(dek,
-                serviceName.getBytes(StandardCharsets.UTF_8), entryId, FIELD_SERVICE_NAME);
-        EncryptedPayload usernameField = CryptoService.encrypt(dek,
-                username.getBytes(StandardCharsets.UTF_8), entryId, FIELD_USERNAME);
-        EncryptedPayload passwordField = CryptoService.encrypt(dek, toBytes(password),
-                entryId, FIELD_PASSWORD);
-        EncryptedPayload notesField = notes == null ? null
-                : CryptoService.encrypt(dek, toBytes(notes), entryId, FIELD_NOTES);
+        byte[] passwordBytes = toBytes(password);
+        byte[] notesBytes = notes == null ? null : toBytes(notes);
+        try {
+            EncryptedPayload serviceNameField = CryptoService.encrypt(dek,
+                    serviceName.getBytes(StandardCharsets.UTF_8), entryId, FIELD_SERVICE_NAME);
+            EncryptedPayload usernameField = CryptoService.encrypt(dek,
+                    username.getBytes(StandardCharsets.UTF_8), entryId, FIELD_USERNAME);
+            EncryptedPayload passwordField = CryptoService.encrypt(dek, passwordBytes,
+                    entryId, FIELD_PASSWORD);
+            EncryptedPayload notesField = notesBytes == null ? null
+                    : CryptoService.encrypt(dek, notesBytes, entryId, FIELD_NOTES);
 
-        Instant now = Instant.now();
-        return new EncryptedEntry(entryId, ownerId,
-                serviceNameField.ciphertext(), serviceNameField.iv(),
-                usernameField.ciphertext(), usernameField.iv(),
-                passwordField.ciphertext(), passwordField.iv(),
-                notesField == null ? null : notesField.ciphertext(),
-                notesField == null ? null : notesField.iv(),
-                category, now, now);
+            Instant now = Instant.now();
+            return new EncryptedEntry(entryId, ownerId,
+                    serviceNameField.ciphertext(), serviceNameField.iv(),
+                    usernameField.ciphertext(), usernameField.iv(),
+                    passwordField.ciphertext(), passwordField.iv(),
+                    notesField == null ? null : notesField.ciphertext(),
+                    notesField == null ? null : notesField.iv(),
+                    category, now, now);
+        } finally {
+            // Plaintext copies of the secret fields must not outlive the encryption call.
+            CryptoService.wipe(passwordBytes);
+            CryptoService.wipe(notesBytes);
+        }
     }
 
     private DecryptedEntry decryptEntry(byte[] key, EncryptedEntry entry)
