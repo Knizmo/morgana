@@ -46,36 +46,38 @@ Java 21 · JavaFX 21 (FXML + AtlantaFX) · SQLite (`sqlite-jdbc`) + HikariCP · 
 ### Prerequisites
 
 * JDK 21 or higher
-* Maven 3.9+
 * git
 * hashcat (only needed to regenerate training labels for the AI model; not needed to build or run the app)
+
+Maven does not need to be installed. The repository includes the **Maven Wrapper** (`mvnw` / `mvnw.cmd`): it downloads Maven 3.9.16 on first use and refuses to run it unless its SHA-256 matches the one pinned in `.mvn/wrapper/maven-wrapper.properties`.
 
 #### Installing on Windows
 
 1. **JDK 21:** `winget install --id EclipseAdoptium.Temurin.21.JDK -e` (Eclipse Temurin, added to PATH automatically).
-2. **Maven 3.9+:** winget has no Maven package. Download the binary zip from [maven.apache.org/download.cgi](https://maven.apache.org/download.cgi), verify its SHA-512 checksum (`Get-FileHash <zip> -Algorithm SHA512`) against the one published there, unzip it (e.g. to `%USERPROFILE%\tools`), and add its `bin` folder to your user PATH.
-3. Restart your terminal **and VS Code**, then check:
+2. Restart your terminal **and VS Code**, then check:
 
    ```powershell
    java -version   # 21.x
-   mvn -version    # 3.9.x, running on Java 21
+   .\mvnw.cmd -v   # Apache Maven 3.9.16, running on Java 21
    ```
 
-The first build downloads all dependencies and can take a few minutes.
+The first build downloads Maven and all dependencies and can take a few minutes.
 
 ### Build & Run
 
 ```bash
 git clone https://github.com/Knizmo/morgana.git
 cd morgana
-mvn clean javafx:run
+./mvnw clean javafx:run      # Windows: .\mvnw.cmd clean javafx:run
 ```
 
 ### Run Tests
 
 ```bash
-mvn test
+./mvnw verify                # Windows: .\mvnw.cmd verify
 ```
+
+`verify` compiles, runs all tests and writes the SBOM (the list of every library Morgana ships) to `target/bom.json`. GitHub Actions runs the same command on every pull request.
 
 ---
 
