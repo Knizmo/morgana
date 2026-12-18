@@ -15,7 +15,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | A01 | Broken Access Control | Yes: only the unlocked owner may read or change entries; the vault file must be private | #9, #36, #12 | Partly done |
 | A02 | Security Misconfiguration | Yes: secure defaults, no debug output in releases, least-privilege CI | #32, #10, #12, #22, #35 | Partly done |
 | A03 | Software Supply Chain Failures | Yes: 47 third-party components, build tools, CI actions | #1, #35, #45, #6, #22 | Mostly done |
-| A04 | Cryptographic Failures | Yes: the core of a password manager | #2, #4, #32, #10, #15, #19 | Core done |
+| A04 | Cryptographic Failures | Yes: the core of a password manager | #2, #4, #32, #10, #7, #15, #19 | Core done |
 | A05 | Injection | Yes: SQL, OS commands (hashcat), imported files | #5, #6, #12, #38 | Partly done |
 | A06 | Insecure Design | Yes: threat model, layer rules, misuse tests | #2, #24, #37, #21 | Partly done |
 | A07 | Authentication Failures | Yes: the master password is the only way in | #4, #9, #10, #13, #34 | Partly done |
@@ -48,7 +48,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Rule | Why (what it stops) | Issue | Status |
 | --- | --- | --- | --- |
 | Secure crypto defaults built in: Argon2id m=64 MiB, t=3, p=1; stored parameters outside safe bounds are rejected, and a master-password change upgrades old parameters to the default | A vault created or tampered with to use cheap, fast-to-crack key derivation | #4, #32 | ✅ |
-| Auto-lock on by default after 2 minutes of inactivity | A vault left open on an unattended machine | #10 (PR #48) | 🔄 |
+| Auto-lock on by default after 2 minutes of inactivity | A vault left open on an unattended machine | #10 | ✅ |
 | Users see generic error messages; no stack traces or secrets in the UI | Leaking file paths, SQL or key material through error dialogs | #12 | ⏳ |
 | Release build has no debug flags and no stack traces | Debug features left on in the installer | #22 | ⏳ |
 | CI runs with a read-only token (`permissions: contents: read`) and does not keep git credentials (`persist-credentials: false`) | A compromised build step pushing code to the repository | #35 | ✅ |
@@ -86,7 +86,8 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | AAD binds each ciphertext to its place: `morgana:v1:entry:<entry_id>\|<field>` for entries, `morgana:v1:dek:<user_id>` for the wrapped DEK; the field label is mandatory | Copying a ciphertext to another row, swapping fields inside a row, or reusing a ciphertext in another context | #32 | ✅ |
 | `service_name` is encrypted; only the entry type (`LOGIN`, `CARD`, `API_KEY`, `NOTE`) stays in plaintext | A stolen file revealing which banks and services the user has accounts with | #2, #3 | ✅ |
 | No password-derived value is persisted: reuse is detected in memory after unlock; sensitivity is inferred in memory by the auditor | An offline attacker comparing hashes or HMACs to find reused or valuable passwords | #2, #11 | ✅ / ⏳ |
-| Keys and secrets live in `byte[]`/`char[]` and are zeroed on lock, timeout and exit, including temporary plaintext copies made while encrypting | Secrets lingering in memory for a memory dump or swap file | #9, #10 (PR #48) | ✅ / 🔄 |
+| Keys and secrets live in `byte[]`/`char[]` and are zeroed on lock, timeout and exit, including temporary plaintext copies made while encrypting | Secrets lingering in memory for a memory dump or swap file | #9, #10 | ✅ |
+| Code that reads the session's password arrays (the auditor) only reads them: it never changes or wipes them, and a third-party library that wipes its input (zxcvbn4j's `Strength.wipe()`) gets its own copy, wiped afterwards | Scoring silently overwriting every password of the unlocked vault, which an edit-and-save would then encrypt and store for good | #7, #11 | ✅ / ⏳ |
 | Copied secrets are cleared from the clipboard after 20 s and kept out of Windows clipboard history and cloud clipboard | Secrets leaking through the shared OS clipboard | #15 | ⏳ |
 | Encrypted backups use the same authenticated encryption; nothing is exported in plaintext | Backups becoming the weak copy of the vault | #19 | ⏳ |
 
@@ -114,7 +115,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Threat model and crypto design written and reviewed before the schema freeze | Discovering design flaws after real data exists | #2 | ✅ |
 | Strict layers: UI → services → DAOs; DAOs never do crypto; one AI/Cybersecurity interface (`DecryptedEntry`) | Security logic spread over many places, where one gets it wrong | #24 | ✅ |
 | Schema changes are `migration-lock`ed to one owner, append-only, one open migration PR at a time | Conflicting or unreviewed schema changes | WORKFLOW.md | ✅ |
-| This OWASP mapping, reviewed by both owners | Categories nobody thought about | #37 | 🔄 |
+| This OWASP mapping, reviewed by both owners | Categories nobody thought about | #37 | ✅ |
 | One **misuse-case** test per applicable category (A01, A03, A04, A07, A08, A10) | Features that work for honest users but fail against an attacker | #21 | ⏳ |
 
 ## A07 — Authentication Failures
@@ -129,7 +130,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | One uniform message ("Invalid credentials") for a wrong username or a wrong password | Learning which part of the login was wrong | #9 | ✅ |
 | Changing the master password requires the current password | Someone at an unlocked machine locking the owner out | #9 | ✅ |
 | Usernames are unique case-insensitively and never blank (`Alice` = `alice`) | Confusing look-alike accounts in the same database | #34 | ✅ |
-| Auto-lock after 2 minutes of inactivity; lock on exit | An unlocked session staying open forever | #10 (PR #48) | 🔄 |
+| Auto-lock after 2 minutes of inactivity; lock on exit | An unlocked session staying open forever | #10 | ✅ |
 | Master password at vault creation: at least 12 characters and a zxcvbn score of 3 or more | A strong vault protected by a weak password | #13 | ⏳ |
 | Increasing delay after 3 failed unlocks | Guessing at the unlock screen | #13 | ⏳ |
 | Ask for the master password again before export | Someone at an unlocked machine exporting the whole vault | #13 | ⏳ |
@@ -177,7 +178,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | A `NULL` timestamp is a clear data-integrity error, not a `NullPointerException` | Corruption surfacing as a confusing crash far from the cause | #33 | ✅ |
 | `lock()` always wipes, even if writing its audit event fails | An audit problem keeping the vault unlocked | #9 | ✅ |
 | An unknown `category` value on disk raises a checked data-integrity error | Tampered data crashing the app with an unchecked exception | #36 | ⏳ |
-| The auto-lock timer survives any exception in a tick (and locks if one happens) | Auto-lock silently stopping forever: fail-open | #10 (PR #48) | 🔄 |
+| The auto-lock timer survives any exception in a tick (and locks if one happens) | Auto-lock silently stopping forever: fail-open | #10 | ✅ |
 | Global uncaught-exception handler (default thread and JavaFX thread) locks the vault and shows a generic message | A crash leaving secrets in memory or showing a stack trace | #12 | ⏳ |
 | If the AI model fails to load or verify: show "audit unavailable" and keep the vault usable | The optional AI feature taking the whole app down | #11 | ⏳ |
 | Import: a fatal error writes nothing | A half-imported vault | #38 | ⏳ |
