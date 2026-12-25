@@ -8,17 +8,21 @@ import com.morgana.service.audit.AuditService;
 import com.morgana.service.crypto.Argon2Params;
 import com.morgana.service.crypto.CryptoService;
 import com.morgana.service.crypto.WrappedDek;
-import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.sql.SQLException;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -79,10 +83,11 @@ public final class BackupService {
     private final VaultSessionManager session;
     private final AuditService auditService;
     private final Argon2Params kdfParams;
+    private final Runnable afterKeyDerived;
 
     /** Backup service that derives backup keys with {@link Argon2Params#DEFAULT}. */
     public BackupService(VaultSessionManager session, AuditService auditService) {
-        this(session, auditService, Argon2Params.DEFAULT);
+        this(session, auditService, Argon2Params.DEFAULT, () -> { });
     }
 
     /**
@@ -91,9 +96,19 @@ public final class BackupService {
      */
     public BackupService(VaultSessionManager session, AuditService auditService,
             Argon2Params kdfParams) {
+        this(session, auditService, kdfParams, () -> { });
+    }
+
+    /**
+     * @param afterKeyDerived package-private test seam invoked after the backup key is derived and
+     *     before the vault is checked/read; production uses a no-op
+     */
+    BackupService(VaultSessionManager session, AuditService auditService,
+            Argon2Params kdfParams, Runnable afterKeyDerived) {
         this.session = Objects.requireNonNull(session, "session");
         this.auditService = Objects.requireNonNull(auditService, "auditService");
         this.kdfParams = Objects.requireNonNull(kdfParams, "kdfParams");
+        this.afterKeyDerived = Objects.requireNonNull(afterKeyDerived, "afterKeyDerived");
     }
 
     /**
@@ -112,21 +127,25 @@ public final class BackupService {
             GeneralSecurityException, AuthenticationFailedException, VaultTamperedException {
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(masterPassword, "masterPassword");
-        if (!session.isUnlocked()) {
-            throw new VaultLockedException();
-        }
-        User owner = session.vaultUser()
-                .orElseThrow(() -> new IllegalStateException("No vault exists in this database"));
-        verifyMasterPassword(owner, masterPassword);
-
-        List<DecryptedEntry> entries = session.getEntries();
         byte[] salt = randomBytes(CryptoService.SALT_LENGTH);
         byte[] iv = randomBytes(CryptoService.IV_LENGTH);
         byte[] header = buildHeader(kdfParams, salt, iv);
+        // Derive the slow key first, outside the session lock, so the lock is held only for the
+        // in-memory read + serialization.
         byte[] key = CryptoService.deriveKek(masterPassword, salt, kdfParams);
         byte[] payload = null;
         try {
-            payload = serializePayload(entries);
+            afterKeyDerived.run();
+            if (!session.isUnlocked()) {
+                throw new VaultLockedException();
+            }
+            User owner = session.vaultUser()
+                    .orElseThrow(() -> new IllegalStateException("No vault exists in this database"));
+            verifyMasterPassword(owner, masterPassword);
+
+            // Snapshot and serialize while holding the session monitor: an auto-lock on another
+            // thread waits here instead of wiping the arrays between reading and serializing them.
+            payload = session.withUnlockedEntries(BackupService::serializePayload);
             byte[] ciphertext = CryptoService.encryptWithAad(key, payload, iv, header);
             if ((long) header.length + ciphertext.length > MAX_BACKUP_BYTES) {
                 throw new IOException("Vault is too large to export as a backup file");
@@ -134,12 +153,12 @@ public final class BackupService {
             byte[] output = new byte[header.length + ciphertext.length];
             System.arraycopy(header, 0, output, 0, header.length);
             System.arraycopy(ciphertext, 0, output, header.length, ciphertext.length);
-            Files.write(file, output);
+            writeAtomically(file, output);
+            auditService.recordEvent(owner.userId(), AuditEventType.EXPORT_BACKUP);
         } finally {
             CryptoService.wipe(key);
             CryptoService.wipe(payload);
         }
-        auditService.recordEvent(owner.userId(), AuditEventType.EXPORT_BACKUP);
     }
 
     /**
@@ -201,18 +220,17 @@ public final class BackupService {
             CryptoService.wipe(payload);
         }
 
-        int imported = 0;
+        int imported;
         try {
+            List<VaultSessionManager.NewEntry> batch = new ArrayList<>(parsed.size());
             for (ImportedEntry entry : parsed) {
-                try {
-                    session.createEntry(entry.serviceName(), entry.username(), entry.password(),
-                            entry.notes(), entry.category());
-                    imported++;
-                } finally {
-                    CryptoService.wipe(entry.password());
-                    CryptoService.wipe(entry.notes());
-                }
+                batch.add(new VaultSessionManager.NewEntry(entry.serviceName(), entry.username(),
+                        entry.password(), entry.notes(), entry.category(),
+                        entry.passwordChangedAt()));
             }
+            // All entries are inserted in one transaction by the session; on failure nothing is
+            // written and the parsed plaintext is wiped in the finally block below.
+            imported = session.importEntries(batch).size();
         } finally {
             for (ImportedEntry entry : parsed) {
                 entry.wipe();
@@ -308,6 +326,8 @@ public final class BackupService {
                 writeSecret(out, entry.password());
                 writeNullableSecret(out, entry.notes());
                 writeString(out, entry.category().name());
+                out.writeLong(entry.passwordChangedAt().getEpochSecond());
+                out.writeInt(entry.passwordChangedAt().getNano());
             }
             out.flush();
             return bytes.toByteArray();
@@ -338,7 +358,19 @@ public final class BackupService {
                     CryptoService.wipe(notes);
                     throw new InvalidBackupException("Unknown category in backup payload");
                 }
-                entries.add(new ImportedEntry(serviceName, username, password, notes, category));
+                long epochSecond = cursor.readLong();
+                int nano = cursor.readInt();
+                Instant passwordChangedAt;
+                try {
+                    passwordChangedAt = Instant.ofEpochSecond(epochSecond, nano);
+                } catch (DateTimeException e) {
+                    CryptoService.wipe(password);
+                    CryptoService.wipe(notes);
+                    throw new InvalidBackupException(
+                            "Invalid password-change timestamp in backup payload");
+                }
+                entries.add(new ImportedEntry(serviceName, username, password, notes, category,
+                        passwordChangedAt));
             }
             if (cursor.remaining() != 0) {
                 throw new InvalidBackupException("Unexpected trailing data in backup payload");
@@ -405,7 +437,7 @@ public final class BackupService {
     }
 
     private record ImportedEntry(String serviceName, String username, char[] password,
-            char[] notes, Category category) {
+            char[] notes, Category category, Instant passwordChangedAt) {
 
         void wipe() {
             CryptoService.wipe(password);
@@ -436,6 +468,18 @@ public final class BackupService {
                     | ((data[offset + 2] & 0xff) << 8)
                     | (data[offset + 3] & 0xff);
             offset += 4;
+            return value;
+        }
+
+        long readLong() throws InvalidBackupException {
+            if (remaining() < 8) {
+                throw new InvalidBackupException("Truncated backup payload");
+            }
+            long value = 0;
+            for (int i = 0; i < 8; i++) {
+                value = (value << 8) | (data[offset + i] & 0xffL);
+            }
+            offset += 8;
             return value;
         }
 
@@ -476,11 +520,67 @@ public final class BackupService {
         }
     }
 
-    /** ByteArrayOutputStream whose internal buffer can be zeroed after the payload is encrypted. */
-    private static final class WipeableByteArrayOutputStream extends ByteArrayOutputStream {
+    private static void writeAtomically(Path target, byte[] content) throws IOException {
+        Path absolute = target.toAbsolutePath();
+        Path directory = absolute.getParent();
+        if (directory == null) {
+            directory = Path.of(".").toAbsolutePath();
+        }
+        Path temp = Files.createTempFile(directory, ".morgana-backup-", ".tmp");
+        try {
+            Files.write(temp, content);
+            try {
+                Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    /**
+     * Growable buffer whose previous backing arrays are zeroed when it grows, and whose current
+     * buffer is zeroed by {@link #wipe()}: no plaintext payload copy is left behind in memory.
+     */
+    private static final class WipeableByteArrayOutputStream extends OutputStream {
+
+        private byte[] buffer = new byte[256];
+        private int size;
+
+        @Override
+        public void write(int b) {
+            ensure(1);
+            buffer[size++] = (byte) b;
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) {
+            Objects.requireNonNull(bytes, "bytes");
+            ensure(length);
+            System.arraycopy(bytes, offset, buffer, size, length);
+            size += length;
+        }
+
+        private void ensure(int extra) {
+            int required = size + extra;
+            if (required > buffer.length) {
+                int newCapacity = Math.max(buffer.length * 2, required);
+                byte[] next = new byte[newCapacity];
+                System.arraycopy(buffer, 0, next, 0, size);
+                Arrays.fill(buffer, (byte) 0);
+                buffer = next;
+            }
+        }
+
+        byte[] toByteArray() {
+            return Arrays.copyOf(buffer, size);
+        }
 
         void wipe() {
-            Arrays.fill(buf, 0, count, (byte) 0);
+            Arrays.fill(buffer, (byte) 0);
+            size = 0;
         }
     }
 }

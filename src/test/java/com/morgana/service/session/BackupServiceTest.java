@@ -16,7 +16,12 @@ import com.morgana.service.audit.AuditService;
 import com.morgana.service.crypto.Argon2Params;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +58,14 @@ class BackupServiceTest {
                 "".toCharArray(), Category.CARD);
         vault.session.createEntry("Wifi", "home", "note-only".toCharArray(), "note body".toCharArray(),
                 Category.NOTE);
+        long firstEntryId = vault.session.getEntries().get(0).entryId();
+        vault.execute("UPDATE vault_entries SET password_changed_at = '2020-02-02 02:02:02' "
+                + "WHERE entry_id = " + firstEntryId);
+        vault.session.lock();
+        vault.session.unlock(USERNAME, MASTER_PASSWORD);
         List<DecryptedEntry> original = vault.session.getEntries();
+        assertEquals(Instant.parse("2020-02-02T02:02:02Z"),
+                original.get(0).passwordChangedAt());
         Path file = tempDir.resolve("vault.backup");
 
         vault.backup.exportTo(file, MASTER_PASSWORD);
@@ -85,6 +97,8 @@ class BackupServiceTest {
                     assertArrayEquals(expected.notes(), actual.notes());
                 }
                 assertEquals(expected.category(), actual.category());
+                assertEquals(expected.passwordChangedAt(), actual.passwordChangedAt(),
+                        "restored entries must keep their password age");
             }
             assertTrue(restored.audit.allEvents(restored.ownerId()).stream()
                     .anyMatch(e -> e.eventType() == AuditEventType.IMPORT_BACKUP),
@@ -222,6 +236,74 @@ class BackupServiceTest {
     }
 
     @Test
+    void lockingDuringExportAbortsCleanlyAndKeepsThePreviousBackup() throws Exception {
+        vault.session.createEntry("Service", "bob", "real-pw".toCharArray(), null, Category.LOGIN);
+        Path file = tempDir.resolve("vault.backup");
+        vault.backup.exportTo(file, MASTER_PASSWORD);
+        byte[] previous = Files.readAllBytes(file);
+
+        // Lock fires after the key is derived and before the entries are read: the old code had
+        // already captured the arrays, so it wrote a "valid" backup full of zeroed passwords.
+        BackupService locking = new BackupService(vault.session, vault.audit, LIGHT,
+                vault.session::lock);
+
+        assertThrows(VaultLockedException.class, () -> locking.exportTo(file, MASTER_PASSWORD));
+        assertArrayEquals(previous, Files.readAllBytes(file),
+                "a failed export must not overwrite the previous good backup");
+        assertFalse(vault.session.isUnlocked());
+        try (Stream<Path> files = Files.list(tempDir)) {
+            assertFalse(files.anyMatch(p -> p.getFileName().toString().endsWith(".tmp")),
+                    "temporary files must be cleaned up");
+        }
+    }
+
+    @Test
+    void importRollsBackAllEntriesWhenAnInsertFailsMidway() throws Exception {
+        vault.session.createEntry("One", "a", "pw1".toCharArray(), null, Category.LOGIN);
+        vault.session.createEntry("Two", "b", "pw2".toCharArray(), null, Category.CARD);
+        vault.session.createEntry("Three", "c", "pw3".toCharArray(), null, Category.API_KEY);
+        Path file = tempDir.resolve("vault.backup");
+        vault.backup.exportTo(file, MASTER_PASSWORD);
+
+        try (VaultFixture restored = new VaultFixture(tempDir.resolve("restored-atomic.db"))) {
+            restored.execute("""
+                    CREATE TRIGGER fail_third BEFORE INSERT ON vault_entries
+                    WHEN NEW.entry_id = 3
+                    BEGIN SELECT RAISE(ABORT, 'forced failure'); END
+                    """);
+
+            assertThrows(SQLException.class, () -> restored.backup.importFrom(file, MASTER_PASSWORD));
+
+            assertTrue(restored.session.getEntries().isEmpty(),
+                    "a failed import must leave no partial entries");
+            assertEquals(0, restored.audit.allEvents(restored.ownerId()).stream()
+                    .filter(e -> e.eventType() == AuditEventType.IMPORT_BACKUP).count());
+
+            restored.execute("DROP TRIGGER fail_third");
+            assertEquals(3, restored.backup.importFrom(file, MASTER_PASSWORD));
+            assertEquals(3, restored.session.getEntries().size(),
+                    "a retry must not duplicate partially imported entries");
+        }
+    }
+
+    @Test
+    void exportReplacesAnExistingFileAtomicallyAndLeavesNoTempFile() throws Exception {
+        vault.session.createEntry("Service", "bob", "pw".toCharArray(), null, Category.LOGIN);
+        Path file = tempDir.resolve("vault.backup");
+        Files.writeString(file, "old-content");
+
+        vault.backup.exportTo(file, MASTER_PASSWORD);
+
+        byte[] written = Files.readAllBytes(file);
+        assertTrue(written.length > 60);
+        assertEquals("MORGANAB", new String(written, 0, 8, ISO_8859_1));
+        try (Stream<Path> files = Files.list(tempDir)) {
+            assertFalse(files.anyMatch(p -> p.getFileName().toString().contains(".morgana-backup-")),
+                    "the temporary file must be moved or removed");
+        }
+    }
+
+    @Test
     void emptyVaultRoundTripsWithZeroEntries() throws Exception {
         Path file = tempDir.resolve("empty.backup");
         vault.backup.exportTo(file, MASTER_PASSWORD);
@@ -258,6 +340,13 @@ class BackupServiceTest {
 
         private long ownerId() throws java.sql.SQLException {
             return session.vaultUser().orElseThrow().userId();
+        }
+
+        private void execute(String sql) throws SQLException {
+            try (Connection connection = database.dataSource().getConnection();
+                    Statement statement = connection.createStatement()) {
+                statement.execute(sql);
+            }
         }
 
         @Override

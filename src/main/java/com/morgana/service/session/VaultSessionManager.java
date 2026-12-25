@@ -12,12 +12,14 @@ import com.morgana.service.crypto.Argon2Params;
 import com.morgana.service.crypto.CryptoService;
 import com.morgana.service.crypto.EncryptedPayload;
 import com.morgana.service.crypto.WrappedDek;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -348,6 +350,47 @@ public final class VaultSessionManager implements AutoCloseable {
         return Optional.ofNullable(decryptedEntries.get(entryId));
     }
 
+    /**
+     * Runs {@code reader} over the live decrypted cache while holding this session's monitor.
+     *
+     * <p>Used by backup export: because {@code lock()} is synchronized on the same monitor, an
+     * auto-lock on another thread cannot wipe the arrays while they are being serialized. The
+     * reader must treat the arrays as read-only, must not retain them, and must not call a session
+     * method that expects a different state.
+     *
+     * @throws VaultLockedException if the vault is locked when the reader starts
+     */
+    public synchronized <T> T withUnlockedEntries(UnlockedEntriesReader<T> reader)
+            throws IOException {
+        requireUnlocked();
+        Objects.requireNonNull(reader, "reader");
+        return reader.read(List.copyOf(decryptedEntries.values()));
+    }
+
+    /** Callback for {@link #withUnlockedEntries(UnlockedEntriesReader)}. */
+    @FunctionalInterface
+    public interface UnlockedEntriesReader<T> {
+        T read(List<DecryptedEntry> entries) throws IOException;
+    }
+
+    /**
+     * Plaintext fields for one entry created in a batch (backup import / restore).
+     *
+     * <p>The caller owns {@code password}/{@code notes} and wipes them when done; the session never
+     * wipes caller-owned arrays. {@code passwordChangedAt} restores the password age; {@code null}
+     * means "now".
+     */
+    public record NewEntry(String serviceName, String username, char[] password, char[] notes,
+            Category category, Instant passwordChangedAt) {
+
+        public NewEntry {
+            Objects.requireNonNull(serviceName, "serviceName");
+            Objects.requireNonNull(username, "username");
+            Objects.requireNonNull(password, "password");
+            Objects.requireNonNull(category, "category");
+        }
+    }
+
     // --- Write API -------------------------------------------------------------------------
 
     /**
@@ -378,6 +421,51 @@ public final class VaultSessionManager implements AutoCloseable {
         decryptedEntries.put(decrypted.entryId(), decrypted);
         audit(AuditEventType.CREATE_ENTRY, decrypted.entryId());
         return decrypted;
+    }
+
+    /**
+     * Creates several entries in one database transaction (backup import / restore).
+     *
+     * <p>Every entry is encrypted inside a single {@code VaultEntryDao.insertAll} transaction, with
+     * its reserved {@code entry_id} in the AAD. Either all entries are stored or none is; a failed
+     * insert leaves the database and the in-memory cache unchanged. The vendor-supplied
+     * {@code passwordChangedAt} is preserved so restored entries keep their real password age.
+     *
+     * @return the created decrypted entries in input order
+     */
+    public synchronized List<DecryptedEntry> importEntries(List<NewEntry> entries)
+            throws SQLException, GeneralSecurityException {
+        requireUnlocked();
+        Objects.requireNonNull(entries, "entries");
+        if (entries.isEmpty()) {
+            return List.of();
+        }
+        long ownerId = currentUser.userId();
+        List<EncryptedEntry> stored = entryDao.insertAll(ownerId, entries, (source, id) -> {
+            try {
+                return encryptEntry(id, ownerId, source.serviceName(), source.username(),
+                        source.password(), source.notes(), source.category(),
+                        source.passwordChangedAt());
+            } catch (GeneralSecurityException e) {
+                throw new IllegalStateException("Could not encrypt the entry", e);
+            }
+        });
+
+        List<DecryptedEntry> created = new ArrayList<>(entries.size());
+        for (int i = 0; i < entries.size(); i++) {
+            NewEntry source = entries.get(i);
+            EncryptedEntry row = stored.get(i);
+            DecryptedEntry decrypted = new DecryptedEntry(row.entryId(), source.serviceName(),
+                    source.username(), source.password().clone(),
+                    source.notes() == null ? null : source.notes().clone(), source.category(),
+                    row.updatedAt(), row.passwordChangedAt());
+            decryptedEntries.put(row.entryId(), decrypted);
+            created.add(decrypted);
+        }
+        for (DecryptedEntry decrypted : created) {
+            audit(AuditEventType.CREATE_ENTRY, decrypted.entryId());
+        }
+        return List.copyOf(created);
     }
 
     /**
@@ -447,6 +535,13 @@ public final class VaultSessionManager implements AutoCloseable {
     private EncryptedEntry encryptEntry(long entryId, long ownerId, String serviceName,
             String username, char[] password, char[] notes, Category category)
             throws GeneralSecurityException {
+        return encryptEntry(entryId, ownerId, serviceName, username, password, notes, category,
+                Instant.now());
+    }
+
+    private EncryptedEntry encryptEntry(long entryId, long ownerId, String serviceName,
+            String username, char[] password, char[] notes, Category category,
+            Instant passwordChangedAt) throws GeneralSecurityException {
         byte[] passwordBytes = toBytes(password);
         byte[] notesBytes = notes == null ? null : toBytes(notes);
         try {
@@ -460,13 +555,14 @@ public final class VaultSessionManager implements AutoCloseable {
                     : CryptoService.encrypt(dek, notesBytes, entryId, FIELD_NOTES);
 
             Instant now = Instant.now();
+            Instant changedAt = passwordChangedAt == null ? now : passwordChangedAt;
             return new EncryptedEntry(entryId, ownerId,
                     serviceNameField.ciphertext(), serviceNameField.iv(),
                     usernameField.ciphertext(), usernameField.iv(),
                     passwordField.ciphertext(), passwordField.iv(),
                     notesField == null ? null : notesField.ciphertext(),
                     notesField == null ? null : notesField.iv(),
-                    category, now, now, now);
+                    category, now, now, changedAt);
         } finally {
             // Plaintext copies of the secret fields must not outlive the encryption call.
             CryptoService.wipe(passwordBytes);
