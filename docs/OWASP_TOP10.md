@@ -36,7 +36,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Every read and write goes through `VaultSessionManager` and throws `VaultLockedException` while locked | Code paths that bypass the lock and read decrypted data | #9 | ✅ |
 | No API accepts a foreign `user_id`; the decrypted cache is built only from the owner's rows; `updateEntry`/`deleteEntry` reject ids not in this vault | Reading or modifying entries that are not yours | #9 | ✅ |
 | DAO `update` and `deleteById` also filter `AND user_id = ?` | Defense in depth: even a buggy caller cannot touch another user's row | #36 | ⏳ |
-| Vault database stored in `%APPDATA%\Morgana`, folder readable only by the current Windows user | Other local accounts copying the encrypted file for offline cracking | #12 | ⏳ |
+| Vault database stored in `%APPDATA%\Morgana`, folder readable only by the current Windows user | Other local accounts copying the encrypted file for offline cracking | #12 | ✅ |
 | AI code never imports `dao` or `service/crypto`; it only receives `DecryptedEntry` from the session layer | The auditor accidentally becoming a second, unchecked way into the vault | #24 (STRUCTURE.md) | ✅ |
 
 ## A02 — Security Misconfiguration
@@ -49,7 +49,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | --- | --- | --- | --- |
 | Secure crypto defaults built in: Argon2id m=64 MiB, t=3, p=1; stored parameters outside safe bounds are rejected, and a master-password change upgrades old parameters to the default | A vault created or tampered with to use cheap, fast-to-crack key derivation | #4, #32 | ✅ |
 | Auto-lock on by default after 2 minutes of inactivity | A vault left open on an unattended machine | #10 | ✅ |
-| Users see generic error messages; no stack traces or secrets in the UI | Leaking file paths, SQL or key material through error dialogs | #12 | ⏳ |
+| Users see generic error messages; no stack traces or secrets in the UI | Leaking file paths, SQL or key material through error dialogs | #12 | ✅ |
 | Release build has no debug flags and no stack traces | Debug features left on in the installer | #22 | ⏳ |
 | CI runs with a read-only token (`permissions: contents: read`) and does not keep git credentials (`persist-credentials: false`) | A compromised build step pushing code to the repository | #35 | ✅ |
 
@@ -101,7 +101,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | --- | --- | --- | --- |
 | All SQL uses `PreparedStatement` with `?` parameters; SQL is never built by string concatenation (tested with an injection-style username) | SQL injection through usernames, service names or any stored text | #5 | ✅ |
 | hashcat runs through `ProcessBuilder` with an **argument list**, never one shell command string | A file name or wordlist path being executed as a shell command | #6 | ⏳ |
-| No `WebView` in the UI | Bringing HTML/JavaScript injection (and a browser engine) into a desktop app | #12 | ⏳ |
+| No `WebView` in the UI | Bringing HTML/JavaScript injection (and a browser engine) into a desktop app | #12 | ✅ |
 | Imported files (Bitwarden, Proton Pass, Chrome, Firefox) are parsed as data only: size limit, malformed rows reported and skipped | A crafted export file breaking the parser or smuggling data into the vault | #38 | ⏳ |
 
 ## A06 — Insecure Design
@@ -179,7 +179,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | `lock()` always wipes, even if writing its audit event fails | An audit problem keeping the vault unlocked | #9 | ✅ |
 | An unknown `category` value on disk raises a checked data-integrity error | Tampered data crashing the app with an unchecked exception | #36 | ⏳ |
 | The auto-lock timer survives any exception in a tick (and locks if one happens) | Auto-lock silently stopping forever: fail-open | #10 | ✅ |
-| Global uncaught-exception handler (default thread and JavaFX thread) locks the vault and shows a generic message | A crash leaving secrets in memory or showing a stack trace | #12 | ⏳ |
+| Global uncaught-exception handler (default thread and JavaFX thread) locks the vault and shows a generic message | A crash leaving secrets in memory or showing a stack trace | #12 | ✅ |
 | If the AI model fails to load or verify: the auditor returns no classifier and the vault stays fully usable; the dashboard (#16) shows "audit unavailable" | The optional AI feature taking the whole app down | #11 | ✅ |
 | Import: a fatal error writes nothing | A half-imported vault | #38 | ⏳ |
 
