@@ -74,6 +74,8 @@ cd morgana
 ./mvnw clean javafx:run      # Windows: .\mvnw.cmd clean javafx:run
 ```
 
+The vault is stored in `%APPDATA%\Morgana` on Windows and `~/.morgana` on Linux and macOS, in a folder only your user account can open.
+
 ### Run Tests
 
 ```bash
