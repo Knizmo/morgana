@@ -299,6 +299,34 @@ class CryptoServiceTest {
                 () -> new EncryptedPayload(new byte[0], new byte[12]));
     }
 
+    @Test
+    void genericAadEncryptionRoundTripsAndRejectsTampering() throws Exception {
+        byte[] key = CryptoService.generateDek();
+        byte[] iv = new byte[12];
+        Arrays.fill(iv, (byte) 9);
+        byte[] aad = "morgana:backup-header".getBytes(UTF_8);
+        byte[] plaintext = "backup payload".getBytes(UTF_8);
+
+        byte[] ciphertext = CryptoService.encryptWithAad(key, plaintext, iv, aad);
+        assertArrayEquals(plaintext, CryptoService.decryptWithAad(key, ciphertext, iv, aad));
+
+        byte[] otherAad = "morgana:backup-header!".getBytes(UTF_8);
+        assertThrows(AEADBadTagException.class,
+                () -> CryptoService.decryptWithAad(key, ciphertext, iv, otherAad));
+        byte[] otherIv = iv.clone();
+        otherIv[0] ^= 0x01;
+        assertThrows(AEADBadTagException.class,
+                () -> CryptoService.decryptWithAad(key, ciphertext, otherIv, aad));
+        byte[] tampered = ciphertext.clone();
+        tampered[0] ^= 0x01;
+        assertThrows(AEADBadTagException.class,
+                () -> CryptoService.decryptWithAad(key, tampered, iv, aad));
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.encryptWithAad(new byte[16], plaintext, iv, aad));
+        assertThrows(IllegalArgumentException.class,
+                () -> CryptoService.encryptWithAad(key, plaintext, new byte[11], aad));
+    }
+
     /** Sanity: GCM tag bytes constant matches the documented 128-bit tag. */
     @Test
     void tagConstantsMatchSpecification() {

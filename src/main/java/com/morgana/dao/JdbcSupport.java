@@ -6,7 +6,10 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Calendar;
+import java.util.Objects;
 import java.util.TimeZone;
 
 /**
@@ -17,6 +20,20 @@ import java.util.TimeZone;
 final class JdbcSupport {
 
     private JdbcSupport() {
+    }
+
+    /** Matches SQLite's {@code CURRENT_TIMESTAMP} text format, in UTC. */
+    private static final DateTimeFormatter SQLITE_UTC =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneOffset.UTC);
+
+    /**
+     * Binds an {@link Instant} as SQLite UTC timestamp text, exactly like {@code CURRENT_TIMESTAMP}.
+     * Writing a pre-formatted UTC string avoids JDBC timestamp timezone conversion on the way in.
+     */
+    static void setInstant(PreparedStatement statement, int index, Instant value)
+            throws SQLException {
+        Objects.requireNonNull(value, "value");
+        statement.setString(index, SQLITE_UTC.format(value));
     }
 
     /** Binds a nullable BLOB; {@code null} becomes SQL {@code NULL} instead of a bad empty array. */

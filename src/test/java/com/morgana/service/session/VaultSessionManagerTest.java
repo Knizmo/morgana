@@ -26,6 +26,9 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -383,6 +386,44 @@ class VaultSessionManagerTest {
             statement.execute("UPDATE vault_entries SET password_changed_at = '" + utcText
                     + "' WHERE entry_id = " + entryId);
         }
+    }
+
+    @Test
+    void withUnlockedEntriesKeepsSecretsReadableAgainstAConcurrentLock() throws Exception {
+        session.createVault(USERNAME, "master-password".toCharArray());
+        session.createEntry("Service", "bob", "real-pw".toCharArray(), null, Category.LOGIN);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean passwordIntact = new AtomicBoolean();
+
+        Thread reader = new Thread(() -> {
+            try {
+                session.withUnlockedEntries(entries -> {
+                    entered.countDown();
+                    try {
+                        assertTrue(release.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    passwordIntact.set(Arrays.equals("real-pw".toCharArray(),
+                            entries.get(0).password()));
+                    return null;
+                });
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        reader.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+
+        Thread locker = new Thread(session::lock);
+        locker.start();
+        release.countDown();
+        reader.join(5000);
+        locker.join(5000);
+
+        assertTrue(passwordIntact.get(), "the reader must see real secrets, not wiped zeros");
+        assertFalse(session.isUnlocked(), "the lock must run once the read finishes");
     }
 
     @Test
