@@ -109,6 +109,19 @@ public final class VaultSessionManager implements AutoCloseable {
     }
 
     /**
+     * @return recorded failed-unlock attempts since the last successful unlock, read from the audit
+     *     log (0 while no vault exists); the unlock screen uses it for its progressive delay
+     * @throws SQLException if the audit query fails
+     */
+    public synchronized int failedUnlocksSinceLastUnlock() throws SQLException {
+        Optional<User> owner = userDao.findFirst();
+        if (owner.isEmpty()) {
+            return 0;
+        }
+        return auditService.countFailedUnlocksSinceLastUnlock(owner.get().userId());
+    }
+
+    /**
      * Creates the single local vault and leaves it unlocked.
      *
      * <p>Generates a random DEK, wraps it under a KEK derived from {@code masterPassword} (with the
