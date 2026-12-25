@@ -166,3 +166,28 @@ Column-level preview of the frozen v1 schema reflecting all five decisions. Issu
 | `created_at` | TIMESTAMP | |
 
 Audit logs contain **no secret material** (no passwords, keys, or plaintext fields) — see [THREAT_MODEL.md](THREAT_MODEL.md) §2 asset A5.
+
+## 6. Encrypted Backup File Format (#19)
+
+Backups are self-contained encrypted files produced by `BackupService`. They are **not** a copy of the SQLite database: the payload is a logical export of the decrypted entries, encrypted under a key derived from the master password and the file's own salt.
+
+### Header (60 bytes, fixed size)
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | Magic `MORGANAB` |
+| 8 | 4 | Format version (`1`, big-endian int) |
+| 12 | 4 | Argon2 version (`19`) |
+| 16 | 4 | Argon2 `m` in KiB |
+| 20 | 4 | Argon2 `t` iterations |
+| 24 | 4 | Argon2 `p` parallelism |
+| 28 | 4 | Derived key length (32) |
+| 32 | 16 | Random salt (own per export, never the vault's KDF salt) |
+| 48 | 12 | Random GCM IV |
+| 60 | rest | AES-256-GCM ciphertext of the payload + 128-bit tag |
+
+- **Key:** Argon2id(master password, file salt, header parameters) → 256-bit backup key. Headers are parsed and parameters validated against the same bounds as vault parameters before any derivation runs.
+- **AAD:** the entire 60-byte header is bound as Additional Authenticated Data, so changing the version, parameters, salt or IV fails the GCM tag check.
+- **Payload:** length-prefixed binary serialization of `(serviceName, username, password, notes?, category)` per entry. **No Java deserialization** is used or accepted (OWASP A08).
+- **Import order:** header validation → key derivation → GCM tag verification → full payload parse → only then entries are created through `VaultSessionManager.createEntry`. A tampered, wrong-password or malformed file writes nothing. Export requires an unlocked vault and re-verifies the master password against the wrapped DEK before writing the file.
+- **Audit:** export records `EXPORT_BACKUP`; a successful import records `IMPORT_BACKUP`. The audit log receives only enum event names — no passwords, notes or service names.
