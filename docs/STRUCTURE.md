@@ -33,7 +33,8 @@ morgana/
 └── src/
     ├── main/
     │   ├── java/com/morgana/
-    │   │   ├── MorganaApp.java               Knizmo   JavaFX entry point (shared app shell)
+    │   │   ├── MorganaApp.java               Knizmo   JavaFX entry point (shared app shell): opens the database, session and auto-lock
+    │   │   ├── AppFolder.java                Knizmo   private data folder (%APPDATA%\Morgana)
     │   │   ├── model/                        Yushi5058  User, EncryptedEntry, DecryptedEntry, AuditEvent
     │   │   ├── dao/                          Yushi5058  UserDao, VaultEntryDao, AuditLogDao, DataSource
     │   │   ├── service/
@@ -43,7 +44,7 @@ morgana/
     │   │   │   ├── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, PasswordFeatures, WekaPasswordClassifier
 │   │   │   └── importer/                 Knizmo     Bitwarden / Proton Pass / Chrome / Firefox import parsers (#38)
     │   │   └── ui/
-    │   │       ├── common/                   Knizmo     navigation, theme, background Task helpers (shared shell)
+    │   │       ├── common/                   Knizmo     Navigator, Route, ShellController, BackgroundTasks, CrashHandler (shared shell)
     │   │       ├── auth/                     Yushi5058  Unlock / create-vault screen
     │   │       ├── vault/                    Yushi5058  Vault Manager
     │   │       ├── dashboard/                Knizmo     Security Health Dashboard
@@ -64,7 +65,23 @@ morgana/
 | --- | --- |
 | Yushi5058 (Cybersecurity) | `service/crypto`, `service/session`, `service/audit`, `dao`, `model`, `ui/auth`, `ui/vault`, `resources/db`, `docs/CRYPTO_DESIGN.md`, `docs/THREAT_MODEL.md` |
 | Knizmo (AI) | `service/auditor`, `service/importer`, `ui/dashboard`, `ui/auditlog`, `ui/importer`, `resources/models`, `tools/training`, `docs/AI_EVALUATION.md`, `docs/OWASP_TOP10.md` |
-| Knizmo (shared) | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/`, `.github/`, `.gitignore`, `.gitattributes`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `ui/common` |
+| Knizmo (shared) | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/`, `.github/`, `.gitignore`, `.gitattributes`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `AppFolder.java`, `ui/common` |
+
+## Adding a Screen
+
+The shell (`ui/common`) already has a route for every screen and shows a "Coming soon" placeholder until the screen's FXML file exists. To add one, create the file at the path its route expects; nothing in `ui/common` has to change.
+
+| Route | FXML file under `resources/com/morgana/ui/` | Issue |
+| --- | --- | --- |
+| `UNLOCK` | `auth/unlock.fxml` | #13 |
+| `VAULT` | `vault/vault.fxml` | #14 |
+| `DASHBOARD` | `dashboard/dashboard.fxml` | #16 |
+| `AUDIT_LOG` | `auditlog/audit-log.fxml` | #20 |
+
+- **Controllers** need a public `(VaultSessionManager, Navigator)` constructor. Use the session they receive; never create a second one.
+- **Change screen** with `navigator.show(Route.VAULT)`. The menu is hidden on `UNLOCK` and appears on every other route.
+- **Slow work** (Argon2id unlock, scoring) goes through `BackgroundTasks.run(work, onSuccess, onError)`. Only the two callbacks may touch the UI.
+- **Locking** needs no extra code: the shell returns to `UNLOCK` whenever the session locks. Screens are rebuilt on every visit, so don't keep decrypted data in static fields.
 
 ## AI/Cybersecurity Interface
 
