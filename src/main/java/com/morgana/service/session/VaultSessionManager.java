@@ -416,7 +416,7 @@ public final class VaultSessionManager implements AutoCloseable {
         boolean passwordChanged = !Arrays.equals(existing.password(), password);
         EncryptedEntry replacement = encryptEntry(entryId, ownerId, serviceName, username,
                 password, notes, category);
-        boolean updated = entryDao.update(replacement, passwordChanged);
+        boolean updated = entryDao.update(ownerId, replacement, passwordChanged);
         if (!updated) {
             throw new SQLException("Entry " + entryId + " disappeared during the update");
         }
@@ -442,7 +442,8 @@ public final class VaultSessionManager implements AutoCloseable {
         if (existing == null) {
             throw new IllegalArgumentException("No entry " + entryId + " in this vault");
         }
-        boolean deleted = entryDao.deleteById(entryId);
+        long ownerId = currentUser.userId();
+        boolean deleted = entryDao.deleteById(ownerId, entryId);
         if (!deleted) {
             throw new SQLException("Entry " + entryId + " disappeared during the delete");
         }

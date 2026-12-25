@@ -174,7 +174,7 @@ class VaultSessionManagerTest {
                 stored.usernameEnc(), stored.usernameIv(),
                 null, null, stored.category(), stored.createdAt(), stored.updatedAt(),
                 stored.passwordChangedAt());
-        assertTrue(new VaultEntryDao(database.dataSource()).update(swapped, false));
+        assertTrue(new VaultEntryDao(database.dataSource()).update(ownerId, swapped, false));
 
         session.lock();
         assertThrows(VaultTamperedException.class, () -> session.unlock(USERNAME,
@@ -279,7 +279,7 @@ class VaultSessionManagerTest {
         EncryptedEntry stored = entryDao.findById(created.entryId()).orElseThrow();
         byte[] tampered = stored.serviceNameEnc();
         tampered[0] ^= 0x01;
-        entryDao.update(new EncryptedEntry(stored.entryId(), stored.userId(),
+        entryDao.update(stored.userId(), new EncryptedEntry(stored.entryId(), stored.userId(),
                 tampered, stored.serviceNameIv(), stored.usernameEnc(), stored.usernameIv(),
                 stored.passwordEnc(), stored.passwordIv(), stored.notesEnc(), stored.notesIv(),
                 stored.category(), stored.createdAt(), stored.updatedAt(),
