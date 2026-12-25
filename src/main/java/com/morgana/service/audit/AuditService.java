@@ -107,7 +107,8 @@ public final class AuditService {
      */
     public int countFailedUnlocksSinceLastUnlock(long userId) throws SQLException {
         int failures = 0;
-        for (AuditEvent event : auditLogDao.findByUserId(userId)) {
+        // Order by log_id, not created_at: moving the system clock back must not hide attempts.
+        for (AuditEvent event : auditLogDao.findByUserIdOrderedByLogId(userId)) {
             if (event.eventType() == AuditEventType.UNLOCK) {
                 break;
             }
