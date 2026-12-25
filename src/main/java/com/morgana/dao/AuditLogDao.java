@@ -36,6 +36,12 @@ public final class AuditLogDao {
     private static final String SELECT_BY_ID = SELECT_COLUMNS + " WHERE log_id = ?";
     private static final String SELECT_BY_USER_ID =
             SELECT_COLUMNS + " WHERE user_id = ? ORDER BY created_at DESC, log_id DESC";
+    /**
+     * Insertion order, independent of the stored timestamps: {@code log_id} only grows, so moving
+     * the system clock back cannot reorder events (used by failed-unlock counting).
+     */
+    private static final String SELECT_BY_USER_ID_BY_LOG_ID =
+            SELECT_COLUMNS + " WHERE user_id = ? ORDER BY log_id DESC";
     private static final String SELECT_RECENT_BY_USER_ID =
             SELECT_COLUMNS + " WHERE user_id = ? ORDER BY created_at DESC, log_id DESC LIMIT ?";
     private static final String DELETE_BY_USER_ID = "DELETE FROM audit_logs WHERE user_id = ?";
@@ -98,6 +104,25 @@ public final class AuditLogDao {
         List<AuditEvent> events = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(SELECT_BY_USER_ID)) {
+            statement.setLong(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    events.add(map(resultSet));
+                }
+            }
+        }
+        return events;
+    }
+
+    /**
+     * Lists a user's events newest-first by insertion order ({@code log_id DESC}), regardless of
+     * the {@code created_at} timestamps.
+     */
+    public List<AuditEvent> findByUserIdOrderedByLogId(long userId) throws SQLException {
+        List<AuditEvent> events = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement =
+                        connection.prepareStatement(SELECT_BY_USER_ID_BY_LOG_ID)) {
             statement.setLong(1, userId);
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
