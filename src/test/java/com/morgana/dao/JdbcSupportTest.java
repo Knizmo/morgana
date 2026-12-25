@@ -89,7 +89,8 @@ class JdbcSupportTest {
         AuditLogDao auditDao = new AuditLogDao(database.dataSource());
         long entryId = insertRawEntry(user.userId());
         com.morgana.model.AuditEvent event = auditDao.insert(new com.morgana.model.AuditEvent(0,
-                user.userId(), "UNLOCK", null, entryId, Instant.now()));
+                user.userId(), com.morgana.model.AuditEventType.UNLOCK, null, entryId,
+                Instant.now()));
 
         for (Instant timestamp : new Instant[] {user.createdAt(),
                 entryDao.findById(entryId).orElseThrow().createdAt(),

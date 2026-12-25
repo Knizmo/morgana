@@ -1,13 +1,13 @@
 package com.morgana.service.session;
 
-import com.morgana.dao.AuditLogDao;
 import com.morgana.dao.UserDao;
 import com.morgana.dao.VaultEntryDao;
-import com.morgana.model.AuditEvent;
+import com.morgana.model.AuditEventType;
 import com.morgana.model.Category;
 import com.morgana.model.DecryptedEntry;
 import com.morgana.model.EncryptedEntry;
 import com.morgana.model.User;
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.crypto.Argon2Params;
 import com.morgana.service.crypto.CryptoService;
 import com.morgana.service.crypto.EncryptedPayload;
@@ -62,20 +62,9 @@ public final class VaultSessionManager implements AutoCloseable {
     public static final String FIELD_PASSWORD = "password_enc";
     public static final String FIELD_NOTES = "notes_enc";
 
-    /** Audit event types recorded by this service. */
-    public static final String EVENT_VAULT_CREATED = "VAULT_CREATED";
-    public static final String EVENT_UNLOCK = "UNLOCK";
-    public static final String EVENT_UNLOCK_FAILED = "UNLOCK_FAILED";
-    public static final String EVENT_LOCK = "LOCK";
-    public static final String EVENT_CREATE_ENTRY = "CREATE_ENTRY";
-    public static final String EVENT_UPDATE_ENTRY = "UPDATE_ENTRY";
-    public static final String EVENT_DELETE_ENTRY = "DELETE_ENTRY";
-    public static final String EVENT_MASTER_PASSWORD_CHANGED = "MASTER_PASSWORD_CHANGED";
-    public static final String EVENT_TAMPER_DETECTED = "TAMPER_DETECTED";
-
     private final UserDao userDao;
     private final VaultEntryDao entryDao;
-    private final AuditLogDao auditLogDao;
+    private final AuditService auditService;
     private final Argon2Params creatingParams;
 
     private final Map<Long, DecryptedEntry> decryptedEntries = new LinkedHashMap<>();
@@ -98,7 +87,7 @@ public final class VaultSessionManager implements AutoCloseable {
         Objects.requireNonNull(dataSource, "dataSource");
         this.userDao = new UserDao(dataSource);
         this.entryDao = new VaultEntryDao(dataSource);
-        this.auditLogDao = new AuditLogDao(dataSource);
+        this.auditService = new AuditService(dataSource);
         this.creatingParams = Objects.requireNonNull(creatingParams, "creatingParams");
     }
 
@@ -162,7 +151,7 @@ public final class VaultSessionManager implements AutoCloseable {
         this.currentUser = created;
         this.dek = newDek;
         decryptedEntries.clear();
-        audit(EVENT_VAULT_CREATED, null);
+        audit(AuditEventType.VAULT_CREATED, null);
     }
 
     /**
@@ -200,7 +189,7 @@ public final class VaultSessionManager implements AutoCloseable {
                             candidate.kdfSalt(), params),
                     candidate.userId());
         } catch (AEADBadTagException e) {
-            auditFor(candidate.userId(), EVENT_UNLOCK_FAILED, null);
+            auditFor(candidate.userId(), AuditEventType.UNLOCK_FAILED, null);
             throw new AuthenticationFailedException("Invalid credentials");
         } catch (IllegalArgumentException e) {
             recordTamper(candidate.userId(), null, e);
@@ -230,7 +219,7 @@ public final class VaultSessionManager implements AutoCloseable {
         this.currentUser = candidate;
         this.dek = unwrapped;
         decryptedEntries.putAll(loaded);
-        audit(EVENT_UNLOCK, null);
+        audit(AuditEventType.UNLOCK, null);
     }
 
     /**
@@ -247,7 +236,7 @@ public final class VaultSessionManager implements AutoCloseable {
         dek = null;
         currentUser = null;
         try {
-            auditFor(userId, EVENT_LOCK, null);
+            auditFor(userId, AuditEventType.LOCK, null);
         } catch (SQLException ignored) {
             // Locking already happened; losing one audit row is preferable to staying unlocked.
         }
@@ -325,7 +314,7 @@ public final class VaultSessionManager implements AutoCloseable {
         }
         currentUser = userDao.findById(currentUser.userId()).orElseThrow(
                 () -> new SQLException("The vault owner row disappeared after the password change"));
-        audit(EVENT_MASTER_PASSWORD_CHANGED, null);
+        audit(AuditEventType.MASTER_PASSWORD_CHANGED, null);
     }
 
     // --- Read API (the AI/cybersec interface) ----------------------------------------------
@@ -387,7 +376,7 @@ public final class VaultSessionManager implements AutoCloseable {
                 password.clone(), notes == null ? null : notes.clone(), category,
                 stored.updatedAt(), stored.passwordChangedAt());
         decryptedEntries.put(decrypted.entryId(), decrypted);
-        audit(EVENT_CREATE_ENTRY, decrypted.entryId());
+        audit(AuditEventType.CREATE_ENTRY, decrypted.entryId());
         return decrypted;
     }
 
@@ -427,7 +416,7 @@ public final class VaultSessionManager implements AutoCloseable {
                 password.clone(), notes == null ? null : notes.clone(), category,
                 stored.updatedAt(), stored.passwordChangedAt());
         wipeEntry(decryptedEntries.put(entryId, decrypted));
-        audit(EVENT_UPDATE_ENTRY, entryId);
+        audit(AuditEventType.UPDATE_ENTRY, entryId);
         return decrypted;
     }
 
@@ -449,7 +438,7 @@ public final class VaultSessionManager implements AutoCloseable {
         wipeEntry(decryptedEntries.remove(entryId));
         // Audit after the delete: the row is gone, so the event carries no entry reference
         // (the FK would reject a dangling id).
-        audit(EVENT_DELETE_ENTRY, null);
+        audit(AuditEventType.DELETE_ENTRY, null);
     }
 
     // --- Crypto plumbing -------------------------------------------------------------------
@@ -529,17 +518,17 @@ public final class VaultSessionManager implements AutoCloseable {
         }
     }
 
-    private void audit(String eventType, Long entryId) throws SQLException {
+    private void audit(AuditEventType eventType, Long entryId) throws SQLException {
         auditFor(currentUser.userId(), eventType, entryId);
     }
 
-    private void auditFor(long userId, String eventType, Long entryId) throws SQLException {
-        auditLogDao.insert(new AuditEvent(0L, userId, eventType, null, entryId, Instant.now()));
+    private void auditFor(long userId, AuditEventType eventType, Long entryId) throws SQLException {
+        auditService.recordEvent(userId, eventType, entryId);
     }
 
     private void recordTamper(long userId, Long entryId, Exception cause) {
         try {
-            auditFor(userId, EVENT_TAMPER_DETECTED, entryId);
+            auditFor(userId, AuditEventType.TAMPER_DETECTED, entryId);
         } catch (SQLException ignored) {
             // The exception that triggered tamper handling is the one that matters.
         }
