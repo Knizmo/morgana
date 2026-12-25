@@ -72,7 +72,7 @@ class DaoIntegrationTest {
         AuditEvent logged = auditLogDao.insert(newEvent(user.userId(), "CREATE_ENTRY",
                 entry.entryId()));
 
-        assertTrue(entryDao.deleteById(entry.entryId()));
+        assertTrue(entryDao.deleteById(entry.userId(), entry.entryId()));
 
         AuditEvent remaining = auditLogDao.findById(logged.logId()).orElseThrow();
         assertNull(remaining.entryId(), "ON DELETE SET NULL must clear the entry reference");

@@ -107,7 +107,7 @@ class VaultEntryDaoTest {
                 newPassword, newPasswordIv,
                 null, null, Category.API_KEY, stored.createdAt(), Instant.now(), Instant.now());
 
-        assertTrue(entryDao.update(changed, true));
+        assertTrue(entryDao.update(userId, changed, true));
 
         EncryptedEntry reread = entryDao.findById(stored.entryId()).orElseThrow();
         assertArrayEquals(newPassword, reread.passwordEnc());
@@ -115,10 +115,11 @@ class VaultEntryDaoTest {
         assertEquals(Category.API_KEY, reread.category());
         assertArrayEquals(stored.serviceNameEnc(), reread.serviceNameEnc(),
                 "untouched fields must stay as they were");
-        assertFalse(entryDao.update(new EncryptedEntry(stored.entryId() + 1000, stored.userId(),
-                stored.serviceNameEnc(), stored.serviceNameIv(), stored.usernameEnc(),
-                stored.usernameIv(), newPassword, newPasswordIv, null, null, Category.API_KEY,
-                stored.createdAt(), Instant.now(), Instant.now()), true));
+        assertFalse(entryDao.update(userId, new EncryptedEntry(stored.entryId() + 1000,
+                stored.userId(), stored.serviceNameEnc(), stored.serviceNameIv(),
+                stored.usernameEnc(), stored.usernameIv(), newPassword, newPasswordIv,
+                null, null, Category.API_KEY, stored.createdAt(), Instant.now(), Instant.now()),
+                true));
     }
 
     @Test
@@ -135,11 +136,12 @@ class VaultEntryDaoTest {
 
         Instant before = entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt();
 
-        assertTrue(entryDao.update(notesEdit, false), "a notes-only edit must not reset password age");
+        assertTrue(entryDao.update(userId, notesEdit, false),
+                "a notes-only edit must not reset password age");
         assertEquals(before, entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt(),
                 "a notes-only edit must keep the stored password age");
 
-        assertTrue(entryDao.update(notesEdit, true));
+        assertTrue(entryDao.update(userId, notesEdit, true));
         assertTrue(entryDao.findById(stored.entryId()).orElseThrow().passwordChangedAt()
                         .isAfter(before),
                 "a real password change must refresh password age");
@@ -150,10 +152,78 @@ class VaultEntryDaoTest {
         EncryptedEntry stored = entryDao.insert(userId,
                 withId(newEntry(userId, Category.NOTE, false)));
 
-        assertTrue(entryDao.deleteById(stored.entryId()));
+        assertTrue(entryDao.deleteById(userId, stored.entryId()));
 
         assertTrue(entryDao.findById(stored.entryId()).isEmpty());
-        assertFalse(entryDao.deleteById(stored.entryId()));
+        assertFalse(entryDao.deleteById(userId, stored.entryId()));
+    }
+
+    @Test
+    void unknownCategoryValueRaisesCheckedSqlException() throws SQLException {
+        EncryptedEntry stored = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false)));
+        try (java.sql.Connection connection = database.dataSource().getConnection();
+                java.sql.Statement statement = connection.createStatement()) {
+            // Bypass the CHECK constraint to simulate a tampered database file.
+            statement.execute("PRAGMA ignore_check_constraints = ON");
+            statement.executeUpdate("UPDATE vault_entries SET category = 'BOGUS' WHERE entry_id = "
+                    + stored.entryId());
+        }
+
+        SQLException failure = assertThrows(SQLException.class,
+                () -> entryDao.findById(stored.entryId()));
+        assertTrue(failure.getMessage().contains("category"),
+                "data-integrity error should name the column: " + failure.getMessage());
+        assertThrows(SQLException.class, () -> entryDao.findByUserId(userId));
+    }
+
+    @Test
+    void categoryFilterAndCountStayScopedToTheOwner() throws SQLException {
+        long otherUserId = userDao.insert(newUser("bob")).userId();
+        long login1 = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false))).entryId();
+        long card = entryDao.insert(userId,
+                withId(newEntry(userId, Category.CARD, false))).entryId();
+        long login2 = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false))).entryId();
+        entryDao.insert(otherUserId, withId(newEntry(otherUserId, Category.LOGIN, false)));
+
+        List<EncryptedEntry> logins = entryDao.findByUserIdAndCategory(userId, Category.LOGIN);
+
+        assertEquals(2, logins.size());
+        assertEquals(login1, logins.get(0).entryId());
+        assertEquals(login2, logins.get(1).entryId());
+        assertEquals(card, entryDao.findByUserIdAndCategory(userId, Category.CARD).get(0)
+                .entryId());
+        assertTrue(entryDao.findByUserIdAndCategory(userId, Category.API_KEY).isEmpty());
+        assertEquals(2, entryDao.countByUserIdAndCategory(userId, Category.LOGIN));
+        assertEquals(1, entryDao.countByUserIdAndCategory(userId, Category.CARD));
+        assertEquals(0, entryDao.countByUserIdAndCategory(userId, Category.NOTE));
+        assertEquals(1, entryDao.countByUserIdAndCategory(otherUserId, Category.LOGIN));
+        assertEquals(0, entryDao.countByUserIdAndCategory(otherUserId + 1000, Category.LOGIN));
+        assertTrue(entryDao.findByUserIdAndCategory(otherUserId + 1000, Category.LOGIN).isEmpty());
+    }
+
+    @Test
+    void updateOrDeleteWithTheWrongOwnerChangesNothing() throws SQLException {
+        EncryptedEntry stored = entryDao.insert(userId,
+                withId(newEntry(userId, Category.LOGIN, false)));
+        EncryptedEntry changed = new EncryptedEntry(stored.entryId(), stored.userId(),
+                stored.serviceNameEnc(), stored.serviceNameIv(),
+                stored.usernameEnc(), stored.usernameIv(),
+                bytes(32, (byte) 42), bytes(12, (byte) 43),
+                null, null, Category.API_KEY, stored.createdAt(), Instant.now(), Instant.now());
+
+        assertFalse(entryDao.update(userId + 999, changed, true));
+        EncryptedEntry afterFailedUpdate = entryDao.findById(stored.entryId()).orElseThrow();
+        assertEquals(Category.LOGIN, afterFailedUpdate.category());
+        assertArrayEquals(stored.passwordEnc(), afterFailedUpdate.passwordEnc());
+
+        assertFalse(entryDao.deleteById(userId + 999, stored.entryId()));
+        assertTrue(entryDao.findById(stored.entryId()).isPresent());
+
+        assertTrue(entryDao.deleteById(userId, stored.entryId()));
+        assertTrue(entryDao.findById(stored.entryId()).isEmpty());
     }
 
     @Test
@@ -186,7 +256,7 @@ class VaultEntryDaoTest {
     void deletedIdsAreNeverReused() throws SQLException {
         long first = entryDao.insert(userId,
                 withId(newEntry(userId, Category.LOGIN, false))).entryId();
-        assertTrue(entryDao.deleteById(first));
+        assertTrue(entryDao.deleteById(userId, first));
 
         long second = entryDao.insert(userId,
                 withId(newEntry(userId, Category.LOGIN, false))).entryId();

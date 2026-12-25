@@ -40,6 +40,10 @@ public final class VaultEntryDao {
     private static final String SELECT_BY_ID = SELECT_COLUMNS + " WHERE entry_id = ?";
     private static final String SELECT_BY_USER_ID =
             SELECT_COLUMNS + " WHERE user_id = ? ORDER BY entry_id";
+    private static final String SELECT_BY_USER_ID_AND_CATEGORY =
+            SELECT_COLUMNS + " WHERE user_id = ? AND category = ? ORDER BY entry_id";
+    private static final String COUNT_BY_USER_ID_AND_CATEGORY =
+            "SELECT COUNT(*) FROM vault_entries WHERE user_id = ? AND category = ?";
     private static final String UPDATE = """
             UPDATE vault_entries
             SET service_name_enc = ?, service_name_iv = ?,
@@ -49,9 +53,10 @@ public final class VaultEntryDao {
                 updated_at = CURRENT_TIMESTAMP,
                 password_changed_at = CASE WHEN ? THEN CURRENT_TIMESTAMP
                                            ELSE password_changed_at END
-            WHERE entry_id = ?
+            WHERE entry_id = ? AND user_id = ?
             """;
-    private static final String DELETE_BY_ID = "DELETE FROM vault_entries WHERE entry_id = ?";
+    private static final String DELETE_BY_ID =
+            "DELETE FROM vault_entries WHERE entry_id = ? AND user_id = ?";
     /**
      * Next id for an explicit insert. {@code sqlite_sequence} for an AUTOINCREMENT table only ever
      * grows, so a deleted id is never handed out again; the {@code MAX(entry_id)} term guards
@@ -197,10 +202,15 @@ public final class VaultEntryDao {
      * ciphertexts are re-encrypted with a fresh IV on every update, so the DAO cannot tell by
      * comparing bytes. Editing notes or the category must not reset the password's age.
      *
+     * <p>The write is owner-scoped ({@code WHERE entry_id = ? AND user_id = ?}): a caller that
+     * passes the wrong owner id changes nothing and gets {@code false} (OWASP A01, issue #36).
+     *
+     * @param userId owner that must match the stored row
      * @param passwordChanged {@code true} only when the plaintext password differs
-     * @return {@code true} if the entry existed and was updated
+     * @return {@code true} if the entry existed, belongs to {@code userId} and was updated
      */
-    public boolean update(EncryptedEntry entry, boolean passwordChanged) throws SQLException {
+    public boolean update(long userId, EncryptedEntry entry, boolean passwordChanged)
+            throws SQLException {
         Objects.requireNonNull(entry, "entry");
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(UPDATE)) {
@@ -215,15 +225,60 @@ public final class VaultEntryDao {
             statement.setString(9, entry.category().name());
             statement.setBoolean(10, passwordChanged);
             statement.setLong(11, entry.entryId());
+            statement.setLong(12, userId);
             return statement.executeUpdate() > 0;
         }
     }
 
-    /** Deletes an entry; related audit rows keep their history via {@code ON DELETE SET NULL}. */
-    public boolean deleteById(long entryId) throws SQLException {
+    /**
+     * Lists a user's entries of one category, ordered by id.
+     *
+     * <p>Uses the plaintext {@code category} column so filtering happens in SQL without decrypting
+     * the vault (docs/CRYPTO_DESIGN.md Decision 4).
+     */
+    public List<EncryptedEntry> findByUserIdAndCategory(long userId, Category category)
+            throws SQLException {
+        Objects.requireNonNull(category, "category");
+        List<EncryptedEntry> entries = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement =
+                        connection.prepareStatement(SELECT_BY_USER_ID_AND_CATEGORY)) {
+            statement.setLong(1, userId);
+            statement.setString(2, category.name());
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    entries.add(map(resultSet));
+                }
+            }
+        }
+        return entries;
+    }
+
+    /** Counts a user's entries of one category directly in SQL. */
+    public long countByUserIdAndCategory(long userId, Category category) throws SQLException {
+        Objects.requireNonNull(category, "category");
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement =
+                        connection.prepareStatement(COUNT_BY_USER_ID_AND_CATEGORY)) {
+            statement.setLong(1, userId);
+            statement.setString(2, category.name());
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getLong(1) : 0L;
+            }
+        }
+    }
+
+    /**
+     * Deletes an owner-scoped entry; related audit rows keep their history via
+     * {@code ON DELETE SET NULL}.
+     *
+     * @return {@code true} if the entry existed, belongs to {@code userId} and was deleted
+     */
+    public boolean deleteById(long userId, long entryId) throws SQLException {
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(DELETE_BY_ID)) {
             statement.setLong(1, entryId);
+            statement.setLong(2, userId);
             return statement.executeUpdate() > 0;
         }
     }
@@ -240,9 +295,25 @@ public final class VaultEntryDao {
                 resultSet.getBytes("password_iv"),
                 resultSet.getBytes("notes_enc"),
                 resultSet.getBytes("notes_iv"),
-                Category.valueOf(resultSet.getString("category")),
+                parseCategory(resultSet.getString("category")),
                 JdbcSupport.getInstant(resultSet, "created_at"),
                 JdbcSupport.getInstant(resultSet, "updated_at"),
                 JdbcSupport.getInstant(resultSet, "password_changed_at"));
+    }
+
+    /**
+     * Parses the plaintext {@code category} column, failing closed with a checked data-integrity
+     * error instead of an unchecked {@code IllegalArgumentException} (OWASP A10, issue #36).
+     */
+    private static Category parseCategory(String value) throws SQLException {
+        if (value == null) {
+            throw new SQLException("Missing category in vault_entries (data integrity error)");
+        }
+        try {
+            return Category.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new SQLException(
+                    "Unknown category value in vault_entries (data integrity error)", e);
+        }
     }
 }
