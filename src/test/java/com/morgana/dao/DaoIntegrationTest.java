@@ -3,9 +3,11 @@ package com.morgana.dao;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.morgana.model.AuditEvent;
+import com.morgana.model.AuditEventType;
 import com.morgana.model.Category;
 import com.morgana.model.EncryptedEntry;
 import com.morgana.model.User;
@@ -52,7 +54,8 @@ class DaoIntegrationTest {
     void deletingUserCascadesToEntriesAndAuditLogs() throws SQLException {
         User user = userDao.insert(newUser("alice"));
         EncryptedEntry entry = insertEntry(newEntry(user.userId()));
-        auditLogDao.insert(newEvent(user.userId(), "CREATE_ENTRY", entry.entryId()));
+        auditLogDao.insert(
+                newEvent(user.userId(), AuditEventType.CREATE_ENTRY, entry.entryId()));
 
         assertEquals(1, entryDao.findByUserId(user.userId()).size());
         assertEquals(1, auditLogDao.findByUserId(user.userId()).size());
@@ -69,14 +72,14 @@ class DaoIntegrationTest {
     void deletingEntryKeepsAuditLogAndNullsEntryId() throws SQLException {
         User user = userDao.insert(newUser("bob"));
         EncryptedEntry entry = insertEntry(newEntry(user.userId()));
-        AuditEvent logged = auditLogDao.insert(newEvent(user.userId(), "CREATE_ENTRY",
-                entry.entryId()));
+        AuditEvent logged = auditLogDao.insert(
+                newEvent(user.userId(), AuditEventType.CREATE_ENTRY, entry.entryId()));
 
         assertTrue(entryDao.deleteById(entry.userId(), entry.entryId()));
 
         AuditEvent remaining = auditLogDao.findById(logged.logId()).orElseThrow();
         assertNull(remaining.entryId(), "ON DELETE SET NULL must clear the entry reference");
-        assertEquals("CREATE_ENTRY", remaining.eventType());
+        assertEquals(AuditEventType.CREATE_ENTRY, remaining.eventType());
     }
 
     @Test
@@ -98,13 +101,20 @@ class DaoIntegrationTest {
     }
 
     @Test
-    void sqlInjectionStyleEventTypeIsStoredVerbatim() throws SQLException {
+    void injectionStyleEventTypeOnDiskIsRejectedAsDataIntegrityError() throws SQLException {
         User user = userDao.insert(newUser("carol"));
         String payload = "x'; DELETE FROM audit_logs; --";
+        // Written as a bound value directly, simulating a tampered row (the API only accepts
+        // AuditEventType). The payload must be stored as data, not executed.
+        try (Connection connection = database.dataSource().getConnection();
+                PreparedStatement statement = connection.prepareStatement(
+                        "INSERT INTO audit_logs (user_id, event_type) VALUES (?, ?)")) {
+            statement.setLong(1, user.userId());
+            statement.setString(2, payload);
+            statement.executeUpdate();
+        }
 
-        AuditEvent stored = auditLogDao.insert(newEvent(user.userId(), payload, null));
-
-        assertEquals(payload, auditLogDao.findById(stored.logId()).orElseThrow().eventType());
+        assertThrows(SQLException.class, () -> auditLogDao.findByUserId(user.userId()));
         assertTrue(tableExists("audit_logs"));
     }
 
@@ -163,7 +173,7 @@ class DaoIntegrationTest {
                 Category.LOGIN, now, now, now);
     }
 
-    private static AuditEvent newEvent(long userId, String eventType, Long entryId) {
+    private static AuditEvent newEvent(long userId, AuditEventType eventType, Long entryId) {
         return new AuditEvent(0, userId, eventType, 12, entryId, Instant.now());
     }
 

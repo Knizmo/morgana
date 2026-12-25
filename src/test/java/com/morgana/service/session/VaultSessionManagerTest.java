@@ -14,6 +14,7 @@ import com.morgana.dao.MigrationRunner;
 import com.morgana.dao.UserDao;
 import com.morgana.dao.VaultEntryDao;
 import com.morgana.model.AuditEvent;
+import com.morgana.model.AuditEventType;
 import com.morgana.model.Category;
 import com.morgana.model.DecryptedEntry;
 import com.morgana.model.EncryptedEntry;
@@ -105,7 +106,7 @@ class VaultSessionManagerTest {
                 () -> session.unlock(USERNAME, "wrong".toCharArray()));
 
         List<AuditEvent> events = new AuditLogDao(database.dataSource()).findByUserId(ownerId);
-        assertTrue(events.stream().anyMatch(e -> e.eventType().equals("UNLOCK_FAILED")));
+        assertTrue(events.stream().anyMatch(e -> e.eventType() == AuditEventType.UNLOCK_FAILED));
     }
 
     @Test
@@ -182,7 +183,7 @@ class VaultSessionManagerTest {
         assertFalse(session.isUnlocked());
 
         List<AuditEvent> events = new AuditLogDao(database.dataSource()).findByUserId(ownerId);
-        assertTrue(events.stream().anyMatch(e -> e.eventType().equals("TAMPER_DETECTED")));
+        assertTrue(events.stream().anyMatch(e -> e.eventType() == AuditEventType.TAMPER_DETECTED));
     }
 
     @Test
@@ -329,7 +330,8 @@ class VaultSessionManagerTest {
                 "password change upgrades to default parameters");
         List<AuditEvent> events = new AuditLogDao(database.dataSource())
                 .findByUserId(after.userId());
-        assertTrue(events.stream().anyMatch(e -> e.eventType().equals("MASTER_PASSWORD_CHANGED")));
+        assertTrue(events.stream().anyMatch(
+                e -> e.eventType() == AuditEventType.MASTER_PASSWORD_CHANGED));
     }
 
     @Test
@@ -343,10 +345,12 @@ class VaultSessionManagerTest {
         session.deleteEntry(created.entryId());
         session.lock();
 
-        List<String> events = new AuditLogDao(database.dataSource()).findByUserId(ownerId).stream()
+        List<AuditEventType> events = new AuditLogDao(database.dataSource())
+                .findByUserId(ownerId).stream()
                 .map(AuditEvent::eventType).toList();
-        assertTrue(events.containsAll(List.of("VAULT_CREATED", "CREATE_ENTRY",
-                "UPDATE_ENTRY", "DELETE_ENTRY", "LOCK")));
+        assertTrue(events.containsAll(List.of(AuditEventType.VAULT_CREATED,
+                AuditEventType.CREATE_ENTRY, AuditEventType.UPDATE_ENTRY,
+                AuditEventType.DELETE_ENTRY, AuditEventType.LOCK)));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.morgana.dao;
 
 import com.morgana.model.AuditEvent;
+import com.morgana.model.AuditEventType;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -58,7 +59,7 @@ public final class AuditLogDao {
                 PreparedStatement statement = connection.prepareStatement(
                         INSERT, Statement.RETURN_GENERATED_KEYS)) {
             statement.setLong(1, event.userId());
-            statement.setString(2, event.eventType());
+            statement.setString(2, event.eventType().name());
             if (event.riskScore() == null) {
                 statement.setNull(3, Types.INTEGER);
             } else {
@@ -149,9 +150,25 @@ public final class AuditLogDao {
         return new AuditEvent(
                 resultSet.getLong("log_id"),
                 resultSet.getLong("user_id"),
-                resultSet.getString("event_type"),
+                parseEventType(resultSet.getString("event_type")),
                 nullableRiskScore,
                 nullableEntryId,
                 JdbcSupport.getInstant(resultSet, "created_at"));
+    }
+
+    /**
+     * Parses {@code audit_logs.event_type} strictly against the fixed enum: an unknown value is a
+     * data-integrity error (checked {@code SQLException}), never free text (OWASP A09, #18).
+     */
+    private static AuditEventType parseEventType(String value) throws SQLException {
+        if (value == null) {
+            throw new SQLException("Missing event_type in audit_logs (data integrity error)");
+        }
+        try {
+            return AuditEventType.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new SQLException(
+                    "Unknown event_type in audit_logs (data integrity error)", e);
+        }
     }
 }
