@@ -27,32 +27,34 @@ behaviour rather than a hand-written rule.
 ## Tiers
 
 A password's label is the **cheapest** attack that cracks it. The tiers nest, so we test
-from the cheapest up.
+from the cheapest up. "Known passwords" are the two breach lists, about 1.8 million entries.
 
-| Tier | hashcat attack | Meaning |
+| Tier | hashcat attacks | Meaning |
 | --- | --- | --- |
-| CRITICAL | dictionary (`-a 0`) against two real breach lists | the exact password is already in a known dump |
-| WEAK | dictionary + `best66.rule` | a small mangle of a known password (`password` → `Password1`) |
-| MODERATE | brute-force masks (`-a 3`, `?a`×7, `--increment`), 10-minute budget | raw guessing finds it within the budget |
-| STRONG | survived every tier | none of the above cracked it within the budget |
+| CRITICAL | the known passwords themselves | the exact password is already in a known dump |
+| WEAK | known password + `best66.rule`; up to 4 digits before or after it; two of the 100,000 most common ones joined | a cheap variation, about 10^10 guesses per attack: seconds |
+| MODERATE | known password + `dive.rule`; up to 3 characters of any kind after it; brute force of every password up to 6 characters, lowercase letters and digits up to 8, uppercase up to 8, digits up to 12, lowercase up to 9 | found by minutes of raw effort, up to about 10^13 guesses per attack |
+| STRONG | survived every attack | none of the above cracked it |
 
 > `best66.rule` is hashcat 7.1.2's successor to the classic `best64.rule` named in #6;
 > the older file no longer ships.
 
-### Observed distribution (this hardware, this seed)
+### Observed distribution (this seed)
 
 ```
 CRITICAL  71755 (35.9%)
-WEAK      36949 (18.5%)
-MODERATE  22491 (11.2%)
-STRONG    68805 (34.4%)   + 10000 generated = 78805 in labeled.csv
+WEAK      66788 (33.4%)
+MODERATE  43352 (21.7%)
+STRONG    18105 (9.1%)   + 10000 generated = 28105 in labeled.csv
 ```
 
-**Caveat on STRONG.** The mask tier covers all lengths up to 6 but only ~2.7% of length 7
-within the 10-minute budget, so every length-≥7 non-dictionary password survives and is
-labelled STRONG. STRONG therefore means **"survived a documented 10-minute budget on this
-hardware"**, not "uncrackable". A longer budget would move some STRONG passwords to
-MODERATE. #8 should treat the budget as part of the label definition.
+The first version (#6) had no hybrid or combinator attacks and ten minutes of brute force. It left
+68,805 real passwords (34.4%) as STRONG, among them `ladylynn` and `zeus8001`.
+
+**Caveat on STRONG.** It means **"survived the attacks above"**, not "uncrackable". Each attack is a
+fixed amount of work rather than a time budget, so the labels do not depend on the GPU, with one
+exception on this hardware: the 9-letter lowercase attack was stopped by the 20-minute limit just
+before its end, so a few of those passwords may be STRONG instead of MODERATE.
 
 ## Hardware and budget
 
@@ -63,11 +65,11 @@ MODERATE. #8 should treat the budget as part of the label definition.
 | RAM | 31 GB |
 | hashcat | v7.1.2, OpenCL on the Arc |
 | MD5 speed (`hashcat -b -m 0`) | ~9.4 GH/s |
-| Tier-3 budget | `MASK_BUDGET_SECONDS = 600` (10 min) |
+| Limit per attack | `ATTACK_LIMIT_SECONDS = 1200` (20 min) |
+| Whole run | about 80 minutes |
 
-The budget is a constant at the top of `Pipeline.java`. On faster hardware, raise it so the
-mask tier reaches longer lengths; the label distribution shifts accordingly, so record the
-budget whenever you regenerate.
+The limit is a constant at the top of `Pipeline.java`. The pipeline prints a warning when an attack
+reaches it; on slower hardware, raise it so that every attack can finish.
 
 ## Reproducing
 
@@ -116,7 +118,7 @@ From the repository root, with JDK 21:
 java tools/training/Pipeline.java
 ```
 
-Tiers 1–2 finish in under a minute; tier 3 runs for the full 10-minute budget. Output:
+Tiers 1–2 finish in about three minutes and tier 3 takes over an hour. Output:
 `tools/training/data/labeled.csv` (210,000 rows).
 
 ## Output: `data/labeled.csv`

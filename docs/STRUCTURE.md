@@ -41,7 +41,7 @@ morgana/
     │   │   │   ├── crypto/                   Yushi5058  CryptoService (Argon2id, DEK wrap, AES-GCM)
     │   │   │   ├── session/                  Yushi5058  VaultSessionManager, auto-lock, memory wiping, clipboard, password generator, backup
     │   │   │   ├── audit/                    Yushi5058  AuditService (event logging, read-only query API)
-    │   │   │   ├── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, PasswordFeatures, WekaPasswordClassifier
+    │   │   │   ├── auditor/                  Knizmo     SecurityAuditorService, FeatureExtractor, NgramModel, PasswordFeatures, WekaPasswordClassifier
 │   │   │   └── importer/                 Knizmo     Bitwarden / Proton Pass / Chrome / Firefox import parsers (#38)
     │   │   └── ui/
     │   │       ├── common/                   Knizmo     Navigator, Route, ShellController, BackgroundTasks, CrashHandler (shared shell)
@@ -52,7 +52,7 @@ morgana/
 │   │       └── importer/                 Knizmo     Import wizard: file chooser, preview, confirm (#38)
     │   └── resources/
     │       ├── db/migration/                 Yushi5058  versioned SQL migrations (migration-lock)
-    │       ├── models/                       Knizmo     trained Weka model (auditor.model)
+    │       ├── models/                       Knizmo     trained Weka model (auditor.model), letter-pattern table (ngrams.bin)
     │       └── com/morgana/ui/<area>/        same owner as the matching ui/<area> package (FXML, CSS)
     └── test/java/com/morgana/                mirrors the owner of the code under test
 ```

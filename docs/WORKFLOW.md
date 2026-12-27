@@ -121,6 +121,7 @@ Supply-chain rules (OWASP Top 10:2025 A03):
 | [#36](https://github.com/Knizmo/morgana/issues/36) | [W3-06] DAO hardening: unknown category, category queries, owner-scoped writes | `fix/dao-hardening` | Yushi5058 | Week 3 | #31 |
 | [#37](https://github.com/Knizmo/morgana/issues/37) | [W3-07] OWASP Top 10:2025 mapping and shared docs update | `docs/owasp-top10-mapping` | Knizmo | Week 3 | — (blocks #21) |
 | [#38](https://github.com/Knizmo/morgana/issues/38) | [W4-07] Import from Bitwarden, Proton Pass, Chrome and Firefox | `feat/password-manager-import` | Knizmo | Week 4 | #9, #12, #18 |
+| [#58](https://github.com/Knizmo/morgana/issues/58) | [W4-08] Improve the AI auditor model accuracy beyond 70% | `feat/model-accuracy` | Knizmo | Week 4 | #6, #7, #8, #11 |
 | [#45](https://github.com/Knizmo/morgana/issues/45) | [W2-12] Dependabot AtlantaFX pin, wrapper line endings (.gitattributes), version-neutral README | `chore/dependabot-line-endings` | Knizmo | Week 2 | — (blocks #12, Dependabot #43) |
 
 Milestones:

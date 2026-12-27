@@ -44,7 +44,20 @@ public final class Pipeline {
     private static final Path POTFILE = DATA.resolve("morgana.potfile");
     // hashcat 7.1.2 ships best66.rule, the successor to the classic best64.rule.
     private static final Path BEST_RULE = HASHCAT_DIR.resolve("rules").resolve("best66.rule");
-    private static final int MASK_BUDGET_SECONDS = 600; // 10-minute brute-force budget for tier 3
+    private static final Path DIVE_RULE = HASHCAT_DIR.resolve("rules").resolve("dive.rule");
+
+    /** The most common known passwords, joined in pairs by the combinator attack. */
+    private static final int TOP_WORD_COUNT = 100_000;
+    private static final Path TOP_WORDS = DATA.resolve("top-words.txt");
+
+    /** Placeholder replaced by the hash file: hashcat wants it between options and wordlists. */
+    private static final String HASHES = "<hashes>";
+
+    /**
+     * Safety limit per attack. Every attack should finish well inside it, so a label depends on
+     * the number of guesses and not on how fast this computer is; a warning is printed if not.
+     */
+    private static final int ATTACK_LIMIT_SECONDS = 1200;
 
     /** Generated STRONG samples: shapes that breach lists never contain. */
     private static final int PASSPHRASE_SAMPLES = 5000;
@@ -74,27 +87,38 @@ public final class Pipeline {
         // Phase 2: attack the test hashes in tiers of rising effort.
         // Each tier adds to the shared potfile; the NEW cracks at a tier give its label.
         Files.deleteIfExists(POTFILE);
-        String hashes = TEST_HASH.toAbsolutePath().toString();
-        String pot = POTFILE.toAbsolutePath().toString();
+        Files.write(TOP_WORDS, readPasswords(PWDB).subList(0, TOP_WORD_COUNT),
+                StandardCharsets.ISO_8859_1); // Pwdb is sorted, most common first
         String pwdb = PWDB.toAbsolutePath().toString();
-        String attackPath = ATTACK.toAbsolutePath().toString();
+        String xato = ATTACK.toAbsolutePath().toString();
+        String top = TOP_WORDS.toAbsolutePath().toString();
 
         // Tier 1 - dictionary: the password is already in a known dump -> CRITICAL.
-        runHashcat(List.of("-m", "0", "-a", "0", "--quiet",
-                "--potfile-path", pot, hashes, pwdb, attackPath));
+        attack("-a", "0", HASHES, pwdb, xato);
         Set<String> afterCritical = crackedHashes();
 
-        // Tier 2 - dictionary + best66 rules: a small mangle of a known password -> WEAK.
-        runHashcat(List.of("-m", "0", "-a", "0", "--quiet",
-                "-r", BEST_RULE.toAbsolutePath().toString(),
-                "--potfile-path", pot, hashes, pwdb, attackPath));
+        // Tier 2 - cheap variations of a known password, about 10^10 guesses each -> WEAK:
+        // best66 mangles, up to 4 digits before or after, and two common passwords joined.
+        attack("-a", "0", "-r", BEST_RULE.toAbsolutePath().toString(), HASHES, pwdb, xato);
+        for (String words : List.of(pwdb, xato)) {
+            attack("-a", "6", "--increment", HASHES, words, "?d?d?d?d");
+            attack("-a", "7", "--increment", HASHES, "?d?d?d?d", words);
+        }
+        attack("-a", "1", HASHES, top, top);
         Set<String> afterWeak = crackedHashes();
 
-        // Tier 3 - brute-force masks, time-budgeted: crackable by raw effort -> MODERATE.
-        runHashcat(List.of("-m", "0", "-a", "3", "--increment",
-                "--runtime", String.valueOf(MASK_BUDGET_SECONDS),
-                "--status", "--status-timer", "20",
-                "--potfile-path", pot, hashes, "?a?a?a?a?a?a?a"));
+        // Tier 3 - minutes of raw effort on one GPU, up to about 10^13 guesses each -> MODERATE:
+        // a large rule set, any 3 characters after a known password, and brute-force masks.
+        attack("-a", "0", "-r", DIVE_RULE.toAbsolutePath().toString(), HASHES, pwdb, xato);
+        attack("-a", "3", "--increment", HASHES, "?a?a?a?a?a?a");
+        attack("-a", "3", "--increment", "--increment-min", "7", "-1", "?l?d", HASHES,
+                "?1?1?1?1?1?1?1?1");
+        attack("-a", "3", "--increment", "--increment-min", "7", HASHES, "?u?u?u?u?u?u?u?u");
+        attack("-a", "3", "--increment", "--increment-min", "9", HASHES, "?d?d?d?d?d?d?d?d?d?d?d?d");
+        attack("-a", "3", HASHES, "?l?l?l?l?l?l?l?l?l");
+        for (String words : List.of(pwdb, xato)) {
+            attack("-a", "6", "--increment", HASHES, words, "?a?a?a");
+        }
         Set<String> afterModerate = crackedHashes();
 
         // Anything still uncracked survived every tier -> STRONG.
@@ -150,6 +174,23 @@ public final class Pipeline {
             hex.append(Character.forDigit(b & 0xF, 16));
         }
         return hex.toString();
+    }
+
+    /** Runs one attack on the test hashes; new cracks are added to the shared potfile. */
+    private static void attack(String... attackArgs) throws IOException, InterruptedException {
+        List<String> args = new ArrayList<>(List.of("-m", "0", "--quiet",
+                "--runtime", String.valueOf(ATTACK_LIMIT_SECONDS),
+                "--potfile-path", POTFILE.toAbsolutePath().toString(),
+                "--outfile", DATA.resolve("cracked.tmp").toAbsolutePath().toString()));
+        for (String arg : attackArgs) {
+            args.add(arg.equals(HASHES) ? TEST_HASH.toAbsolutePath().toString() : arg);
+        }
+        int before = crackedHashes().size();
+        long start = System.nanoTime();
+        int exit = runHashcat(args);
+        System.out.printf("  +%d cracked in %d s%s%n", crackedHashes().size() - before,
+                (System.nanoTime() - start) / 1_000_000_000L,
+                exit == 4 ? "  WARNING: stopped at the time limit, labels depend on this GPU" : "");
     }
 
     /**
