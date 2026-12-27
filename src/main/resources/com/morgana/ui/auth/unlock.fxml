@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<StackPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.morgana.ui.auth.UnlockController">
+    <VBox alignment="CENTER" spacing="16" maxWidth="420">
+        <padding><Insets topRightBottomLeft="24"/></padding>
+
+        <Label fx:id="heading" text="Morgana" styleClass="title-1"/>
+
+        <VBox fx:id="createBox" spacing="10">
+            <Label text="Create your vault" styleClass="title-3"/>
+            <Label text="Choose a master password of at least 12 characters that is hard to guess."
+                   wrapText="true" styleClass="text-muted"/>
+            <TextField fx:id="createUsername" promptText="Username"/>
+            <PasswordField fx:id="createPassword" promptText="Master password"/>
+            <PasswordField fx:id="createConfirm" promptText="Confirm master password"/>
+            <Button fx:id="createButton" text="Create vault"
+                    maxWidth="Infinity" onAction="#onCreate"/>
+        </VBox>
+
+        <VBox fx:id="unlockBox" spacing="10">
+            <Label text="Unlock your vault" styleClass="title-3"/>
+            <TextField fx:id="unlockUsername" promptText="Username"/>
+            <PasswordField fx:id="unlockPassword" promptText="Master password"/>
+            <Button fx:id="unlockButton" text="Unlock"
+                    maxWidth="Infinity" onAction="#onUnlock"/>
+        </VBox>
+
+        <HBox alignment="CENTER_LEFT" spacing="10">
+            <ProgressIndicator fx:id="progress" prefWidth="24" prefHeight="24"
+                               visible="false" managed="false"/>
+            <Label fx:id="errorLabel" wrapText="true" style="-fx-text-fill: #e5534b;"/>
+        </HBox>
+    </VBox>
+</StackPane>
