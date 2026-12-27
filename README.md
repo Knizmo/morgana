@@ -15,7 +15,8 @@ Morgana combines industry-standard authenticated encryption with lightweight mac
 * **In-Memory Reuse Detection:** Finds passwords reused across accounts after unlock, without persisting any password-derived value.
 * **Smart Remediation Queue:** Ranks vulnerable accounts by predicted strength, reuse count, password age, and category sensitivity.
 * **Desktop Security Hygiene:** Clipboard auto-clear (20 s), inactivity auto-lock (2 min), and explicit `char[]` / `byte[]` key wiping.
-* **Audit Logging & Health Dashboard:** JavaFX charts for vault health, risk trends, and access history.
+* **Security Health Dashboard:** An overall health score from 0 to 100, a chart of password strength, and a "Fix these first" list of weak, reused and old passwords.
+* **Audit Logging:** A history of vault access and changes, with a viewer and risk trend chart planned.
 
 ### Architecture
 
