@@ -386,6 +386,22 @@ class VaultSessionManagerTest {
     }
 
     @Test
+    void failedUnlocksSinceLastUnlockCountsAttemptsUntilASuccessfulUnlock() throws Exception {
+        assertEquals(0, session.failedUnlocksSinceLastUnlock());
+        session.createVault(USERNAME, "master-password".toCharArray());
+        session.lock();
+
+        assertThrows(AuthenticationFailedException.class,
+                () -> session.unlock(USERNAME, "wrong".toCharArray()));
+        assertThrows(AuthenticationFailedException.class,
+                () -> session.unlock(USERNAME, "wrong-again".toCharArray()));
+        assertEquals(2, session.failedUnlocksSinceLastUnlock());
+
+        session.unlock(USERNAME, "master-password".toCharArray());
+        assertEquals(0, session.failedUnlocksSinceLastUnlock());
+    }
+
+    @Test
     void notesAreOptionalAndStoredAsNullColumns() throws Exception {
         session.createVault(USERNAME, "master-password".toCharArray());
         DecryptedEntry created = session.createEntry("Service", "bob", "pw".toCharArray(), null,
