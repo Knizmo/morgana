@@ -35,7 +35,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | --- | --- | --- | --- |
 | Every read and write goes through `VaultSessionManager` and throws `VaultLockedException` while locked | Code paths that bypass the lock and read decrypted data | #9 | ✅ |
 | No API accepts a foreign `user_id`; the decrypted cache is built only from the owner's rows; `updateEntry`/`deleteEntry` reject ids not in this vault | Reading or modifying entries that are not yours | #9 | ✅ |
-| DAO `update` and `deleteById` also filter `AND user_id = ?` | Defense in depth: even a buggy caller cannot touch another user's row | #36 | ⏳ |
+| DAO `update` and `deleteById` also filter `AND user_id = ?` | Defense in depth: even a buggy caller cannot touch another user's row | #36 | ✅ |
 | Vault database stored in `%APPDATA%\Morgana`, folder readable only by the current Windows user | Other local accounts copying the encrypted file for offline cracking | #12 | ✅ |
 | AI code never imports `dao` or `service/crypto`; it only receives `DecryptedEntry` from the session layer | The auditor accidentally becoming a second, unchecked way into the vault | #24 (STRUCTURE.md) | ✅ |
 
@@ -89,7 +89,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Keys and secrets live in `byte[]`/`char[]` and are zeroed on lock, timeout and exit, including temporary plaintext copies made while encrypting | Secrets lingering in memory for a memory dump or swap file | #9, #10 | ✅ |
 | Code that reads the session's password arrays (the auditor) only reads them: it never changes or wipes them, and a third-party library that wipes its input (zxcvbn4j's `Strength.wipe()`) gets its own copy, wiped afterwards | Scoring silently overwriting every password of the unlocked vault, which an edit-and-save would then encrypt and store for good | #7, #11 | ✅ |
 | Copied secrets are cleared from the clipboard after 20 s and kept out of Windows clipboard history and cloud clipboard | Secrets leaking through the shared OS clipboard | #15 | ⏳ |
-| Encrypted backups use the same authenticated encryption; nothing is exported in plaintext | Backups becoming the weak copy of the vault | #19 | ⏳ |
+| Encrypted backups use the same authenticated encryption; nothing is exported in plaintext | Backups becoming the weak copy of the vault | #19 | ✅ |
 
 ## A05 — Injection
 
@@ -131,8 +131,8 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Changing the master password requires the current password | Someone at an unlocked machine locking the owner out | #9 | ✅ |
 | Usernames are unique case-insensitively and never blank (`Alice` = `alice`) | Confusing look-alike accounts in the same database | #34 | ✅ |
 | Auto-lock after 2 minutes of inactivity; lock on exit | An unlocked session staying open forever | #10 | ✅ |
-| Master password at vault creation: at least 12 characters and a zxcvbn score of 3 or more | A strong vault protected by a weak password | #13 | ⏳ |
-| Increasing delay after 3 failed unlocks | Guessing at the unlock screen | #13 | ⏳ |
+| Master password at vault creation: at least 12 characters and a zxcvbn score of 3 or more | A strong vault protected by a weak password | #13 | ✅ |
+| Increasing delay after 3 failed unlocks | Guessing at the unlock screen | #13 | ✅ |
 | Ask for the master password again before export | Someone at an unlocked machine exporting the whole vault | #13 | ⏳ |
 
 ## A08 — Software or Data Integrity Failures
@@ -145,7 +145,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | --- | --- | --- | --- |
 | Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8 | ⏳ |
 | Load the model only from the classpath, verify its SHA-256, and deserialize with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) | A replaced model file running attacker code during Java deserialization | #11 | ✅ |
-| Backups: verify the GCM tag **before** parsing anything; no Java deserialization in the backup format | A crafted backup file attacking the importer | #19 | ⏳ |
+| Backups: verify the GCM tag **before** parsing anything; no Java deserialization in the backup format | A crafted backup file attacking the importer | #19 | ✅ |
 | Publish SHA-256 checksums of the installers | Users running a modified installer | #22 | ⏳ |
 | Ciphertexts are authenticated (GCM + AAD), so any modified byte in the database is detected | Silent tampering with stored entries | #4, #32 | ✅ |
 
@@ -160,7 +160,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Security events recorded: vault created, unlock, `UNLOCK_FAILED`, lock, entry create/update/delete, master password changed, `TAMPER_DETECTED` | Guessing attempts or tampering leaving no trace | #9 | ✅ |
 | Audit timestamps read in UTC; an index on `(user_id, created_at)` for the newest-first view | Wrong event times (9 hours off in Tokyo) and a slow viewer | #33, #34 | ✅ |
 | Audit history survives entry deletion (`entry_id` set to NULL, row kept) | Deleting an entry erasing the evidence | #3 | ✅ |
-| `event_type` comes from a fixed enum, never free text; `IMPORT` added for #38 | Secrets or attacker-controlled text ending up in the log | #18 | ⏳ |
+| `event_type` comes from a fixed enum, never free text; `IMPORT` added for #38 | Secrets or attacker-controlled text ending up in the log | #18 | ✅ |
 | Passwords and per-entry feature values are never logged | The log becoming a second, unencrypted copy of the secrets | #11 | ✅ |
 | The app shows "N failed unlocks since your last unlock" and tamper alerts | Logging events that nobody ever sees | #18, #20 | ⏳ |
 
@@ -177,7 +177,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Each migration runs in one transaction | A schema left half-upgraded after a crash | #3, #34 | ✅ |
 | A `NULL` timestamp is a clear data-integrity error, not a `NullPointerException` | Corruption surfacing as a confusing crash far from the cause | #33 | ✅ |
 | `lock()` always wipes, even if writing its audit event fails | An audit problem keeping the vault unlocked | #9 | ✅ |
-| An unknown `category` value on disk raises a checked data-integrity error | Tampered data crashing the app with an unchecked exception | #36 | ⏳ |
+| An unknown `category` value on disk raises a checked data-integrity error | Tampered data crashing the app with an unchecked exception | #36 | ✅ |
 | The auto-lock timer survives any exception in a tick (and locks if one happens) | Auto-lock silently stopping forever: fail-open | #10 | ✅ |
 | Global uncaught-exception handler (default thread and JavaFX thread) locks the vault and shows a generic message | A crash leaving secrets in memory or showing a stack trace | #12 | ✅ |
 | If the AI model fails to load or verify: the auditor returns no classifier and the vault stays fully usable; the dashboard (#16) shows "audit unavailable" | The optional AI feature taking the whole app down | #11 | ✅ |

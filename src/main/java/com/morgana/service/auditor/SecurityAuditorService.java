@@ -49,11 +49,16 @@ public final class SecurityAuditorService {
     }
 
     /**
-     * Audits the given unlocked entries and returns their risks ranked most urgent first.
+     * Audits the given unlocked entries and returns their risks ranked most urgent first. Entries
+     * without a password (a secure note, for example) are skipped: there is nothing to score, and
+     * two empty passwords are not a reused one.
      *
-     * @param entries the session's decrypted entries; their password arrays are read only
+     * @param allEntries the session's decrypted entries; their password arrays are read only
      */
-    public AuditReport audit(List<DecryptedEntry> entries) {
+    public AuditReport audit(List<DecryptedEntry> allEntries) {
+        List<DecryptedEntry> entries = allEntries.stream()
+                .filter(entry -> entry.password().length > 0)
+                .toList();
         Map<PasswordKey, Integer> reuseCounts = countPasswords(entries);
         Instant now = clock.instant();
 
