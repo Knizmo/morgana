@@ -443,6 +443,34 @@ class VaultSessionManagerTest {
     }
 
     @Test
+    void categoryQueriesUseTheDaoLayerAndRequireAnUnlockedVault() throws Exception {
+        session.createVault(USERNAME, "master-password".toCharArray());
+        DecryptedEntry login1 = session.createEntry("Bank", "alice", "pw1".toCharArray(), null,
+                Category.LOGIN);
+        session.createEntry("Cloud", "bob", "pw2".toCharArray(), null, Category.LOGIN);
+        DecryptedEntry card = session.createEntry("Visa", "alice", "pw3".toCharArray(), null,
+                Category.CARD);
+
+        List<DecryptedEntry> logins = session.getEntriesByCategory(Category.LOGIN);
+        assertEquals(2, logins.size());
+        assertTrue(logins.stream().anyMatch(e -> e.entryId() == login1.entryId()));
+        assertEquals(List.of(card.entryId()), session.getEntriesByCategory(Category.CARD).stream()
+                .map(DecryptedEntry::entryId).toList());
+        assertTrue(session.getEntriesByCategory(Category.NOTE).isEmpty());
+
+        var counts = session.countEntriesByCategory();
+        assertEquals(2L, counts.get(Category.LOGIN));
+        assertEquals(1L, counts.get(Category.CARD));
+        assertEquals(0L, counts.get(Category.API_KEY));
+        assertEquals(0L, counts.get(Category.NOTE));
+
+        session.lock();
+        assertThrows(VaultLockedException.class,
+                () -> session.getEntriesByCategory(Category.LOGIN));
+        assertThrows(VaultLockedException.class, session::countEntriesByCategory);
+    }
+
+    @Test
     void notesAreOptionalAndStoredAsNullColumns() throws Exception {
         session.createVault(USERNAME, "master-password".toCharArray());
         DecryptedEntry created = session.createEntry("Service", "bob", "pw".toCharArray(), null,

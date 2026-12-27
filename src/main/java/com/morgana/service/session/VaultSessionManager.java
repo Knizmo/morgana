@@ -21,6 +21,8 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -361,6 +363,49 @@ public final class VaultSessionManager implements AutoCloseable {
     public synchronized Optional<DecryptedEntry> getEntry(long entryId) {
         requireUnlocked();
         return Optional.ofNullable(decryptedEntries.get(entryId));
+    }
+
+    /**
+     * Lists the decrypted entries of one category using the owner-scoped SQL filter from #36
+     * ({@code VaultEntryDao.findByUserIdAndCategory}) and mapping its row ids to the unlocked
+     * cache. Only callable while unlocked.
+     *
+     * @throws VaultLockedException if the vault is locked
+     * @throws SQLException if the query fails or the database row is not part of this session
+     */
+    public synchronized List<DecryptedEntry> getEntriesByCategory(Category category)
+            throws SQLException {
+        requireUnlocked();
+        Objects.requireNonNull(category, "category");
+        long ownerId = currentUser.userId();
+        List<EncryptedEntry> matching = entryDao.findByUserIdAndCategory(ownerId, category);
+        List<DecryptedEntry> result = new ArrayList<>(matching.size());
+        for (EncryptedEntry encrypted : matching) {
+            DecryptedEntry cached = decryptedEntries.get(encrypted.entryId());
+            if (cached == null) {
+                throw new SQLException("Entry " + encrypted.entryId()
+                        + " exists in the database but not in the unlocked vault"
+                        + " (data integrity error)");
+            }
+            result.add(cached);
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Counts the user's entries per category with the owner-scoped SQL count query from #36
+     * ({@code VaultEntryDao.countByUserIdAndCategory}). Only callable while unlocked.
+     *
+     * @throws VaultLockedException if the vault is locked
+     */
+    public synchronized Map<Category, Long> countEntriesByCategory() throws SQLException {
+        requireUnlocked();
+        long ownerId = currentUser.userId();
+        Map<Category, Long> counts = new EnumMap<>(Category.class);
+        for (Category category : Category.values()) {
+            counts.put(category, entryDao.countByUserIdAndCategory(ownerId, category));
+        }
+        return Collections.unmodifiableMap(counts);
     }
 
     /**
