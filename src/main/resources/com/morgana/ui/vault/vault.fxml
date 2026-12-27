@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.morgana.ui.vault.VaultController">
+    <top>
+        <VBox spacing="8">
+            <padding><Insets topRightBottomLeft="16"/></padding>
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <TextField fx:id="searchField" promptText="Search service or username"
+                           HBox.hgrow="ALWAYS"/>
+                <ProgressIndicator fx:id="progress" prefWidth="24" prefHeight="24"
+                                   visible="false" managed="false"/>
+                <Button fx:id="addButton" text="Add entry" onAction="#onAdd"/>
+            </HBox>
+            <HBox fx:id="categoryBar" spacing="6"/>
+            <Label fx:id="statusLabel" wrapText="true" style="-fx-text-fill: #e5534b;"/>
+        </VBox>
+    </top>
+    <center>
+        <SplitPane dividerPositions="0.65">
+            <TableView fx:id="entriesTable" minWidth="0">
+                <columns>
+                    <TableColumn fx:id="serviceColumn" text="Service"/>
+                    <TableColumn fx:id="usernameColumn" text="Username"/>
+                    <TableColumn fx:id="categoryColumn" text="Category"/>
+                    <TableColumn fx:id="updatedColumn" text="Updated"/>
+                </columns>
+                <placeholder>
+                    <Label text="No entries yet." styleClass="text-muted"/>
+                </placeholder>
+            </TableView>
+            <VBox fx:id="detailPane" spacing="8" minWidth="230" prefWidth="260">
+                <padding><Insets topRightBottomLeft="16"/></padding>
+                <Label text="Entry details" styleClass="title-3"/>
+                <Label fx:id="detailService" text="—" styleClass="title-2" wrapText="true"/>
+                <Label fx:id="detailUsername" wrapText="true"/>
+                <FlowPane hgap="8" vgap="4" alignment="CENTER_LEFT">
+                    <Label text="Password:"/>
+                    <Label fx:id="detailPassword" text="••••••••"/>
+                    <CheckBox fx:id="revealToggle" text="Reveal" onAction="#onRevealToggle"/>
+                </FlowPane>
+                <Label fx:id="detailNotes" wrapText="true"/>
+                <Label fx:id="detailCategory"/>
+                <Label fx:id="detailUpdated"/>
+                <HBox spacing="8">
+                    <Button fx:id="editButton" text="Edit" onAction="#onEdit"/>
+                    <Button fx:id="deleteButton" text="Delete" onAction="#onDelete"/>
+                </HBox>
+            </VBox>
+        </SplitPane>
+    </center>
+</BorderPane>

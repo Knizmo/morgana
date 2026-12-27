@@ -1,12 +1,14 @@
 package com.morgana.ui.auth;
 
 import com.morgana.service.session.VaultSessionManager;
+import com.morgana.service.session.VaultTamperedException;
 import com.morgana.ui.common.BackgroundTasks;
 import com.morgana.ui.common.Navigator;
 import com.morgana.ui.common.Route;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Objects;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -23,7 +25,8 @@ import javafx.scene.layout.VBox;
  *   <li>Master passwords are read from the {@link PasswordField} into a {@code char[]}, the field
  *       is cleared immediately, and the array is wiped after use.</li>
  *   <li>Argon2id unlock/create runs through {@link BackgroundTasks} with a progress indicator.</li>
- *   <li>Every unlock failure shows one uniform generic message, never the exception text.</li>
+ *   <li>Authentication failures show one uniform generic message; a tampered vault shows
+ *       {@link #ERROR_DAMAGED}. Exception text is never shown.</li>
  *   <li>After 3 consecutive failed unlocks the next attempt waits progressively longer.</li>
  *   <li>New vaults enforce {@link MasterPasswordPolicy}: at least 12 characters, zxcvbn score 3+.</li>
  * </ul>
@@ -34,8 +37,10 @@ import javafx.scene.layout.VBox;
  */
 public final class UnlockController {
 
-    /** Uniform error shown for every unlock failure (wrong user, wrong password, ...). */
+    /** Uniform error shown for every authentication unlock failure (wrong user or password). */
     public static final String ERROR_UNLOCK = "Invalid credentials.";
+    /** Generic error for a damaged/tampered vault (VaultTamperedException), without details. */
+    public static final String ERROR_DAMAGED = "The vault file is damaged.";
     /** Generic error when vault creation fails. */
     public static final String ERROR_CREATE = "Could not create the vault.";
 
@@ -72,6 +77,9 @@ public final class UnlockController {
             if (vaultExists) {
                 session.vaultUser().ifPresent(user -> unlockUsername.setText(user.username()));
                 failedAttempts = session.failedUnlocksSinceLastUnlock();
+                Platform.runLater(unlockPassword::requestFocus);
+            } else {
+                Platform.runLater(createUsername::requestFocus);
             }
         } catch (SQLException e) {
             // No internal details in the UI; just fail closed with buttons disabled.
@@ -163,9 +171,14 @@ public final class UnlockController {
                 setBusy(false);
                 navigator.show(Route.VAULT);
             }, error -> {
-                failedAttempts++;
                 setBusy(false);
-                showError(ERROR_UNLOCK);
+                if (isTampered(error)) {
+                    showError(ERROR_DAMAGED);
+                } else {
+                    failedAttempts++;
+                    showError(ERROR_UNLOCK);
+                }
+                unlockPassword.requestFocus();
             });
             started = true;
         } finally {
@@ -173,6 +186,15 @@ public final class UnlockController {
                 wipe(password);
             }
         }
+    }
+
+    private static boolean isTampered(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof VaultTamperedException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void showMode(boolean hasVault) {
