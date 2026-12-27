@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.LongFunction;
 import javax.sql.DataSource;
 
@@ -28,7 +29,7 @@ public final class VaultEntryDao {
             INSERT INTO vault_entries (entry_id, user_id, service_name_enc, service_name_iv,
                 username_enc, username_iv, password_enc, password_iv,
                 notes_enc, notes_iv, category, password_changed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String SELECT_COLUMNS = """
             SELECT entry_id, user_id, service_name_enc, service_name_iv,
@@ -125,6 +126,67 @@ public final class VaultEntryDao {
                 () -> new SQLException("Entry " + entryId + " disappeared after insert"));
     }
 
+    /**
+     * Inserts several entries in <b>one transaction</b>, with every {@code entry_id} known before
+     * its ciphertext is built.
+     *
+     * <p>Used by backup import: either every row is written or none is. The transaction runs on a
+     * single connection with {@code BEGIN IMMEDIATE}, reserves sequential ids, calls the builder
+     * once per source item, inserts all rows with those explicit ids, and commits. Any builder
+     * failure, constraint violation or bad id rolls the whole batch back, leaving no partial
+     * import.
+     *
+     * @param userId owner of every inserted row
+     * @param sources items handed to the builder in order
+     * @param builder receives a source item and its reserved id, returns the encrypted entry
+     * @return the stored rows in input order, read back after commit
+     */
+    public <T> List<EncryptedEntry> insertAll(long userId, List<T> sources,
+            BiFunction<? super T, Long, EncryptedEntry> builder) throws SQLException {
+        Objects.requireNonNull(sources, "sources");
+        Objects.requireNonNull(builder, "builder");
+        if (sources.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>(sources.size());
+        try (Connection connection = dataSource.getConnection()) {
+            try {
+                execute(connection, "BEGIN IMMEDIATE");
+                long nextId = nextEntryId(connection);
+                for (T source : sources) {
+                    long entryId = nextId++;
+                    EncryptedEntry entry;
+                    try {
+                        entry = Objects.requireNonNull(builder.apply(source, entryId),
+                                "entry builder returned null");
+                    } catch (RuntimeException e) {
+                        throw new SQLException("Entry builder failed; nothing was written", e);
+                    }
+                    if (entry.entryId() != entryId) {
+                        throw new IllegalArgumentException("Builder must use the reserved id "
+                                + entryId + ", got " + entry.entryId());
+                    }
+                    if (entry.userId() != userId) {
+                        throw new IllegalArgumentException("Builder returned user_id "
+                                + entry.userId() + ", expected " + userId);
+                    }
+                    insertRow(connection, entry);
+                    ids.add(entryId);
+                }
+                execute(connection, "COMMIT");
+            } catch (SQLException | RuntimeException e) {
+                rollbackQuietly(connection);
+                throw e;
+            }
+        }
+        List<EncryptedEntry> stored = new ArrayList<>(ids.size());
+        for (long entryId : ids) {
+            stored.add(findById(entryId).orElseThrow(
+                    () -> new SQLException("Entry " + entryId + " disappeared after insert")));
+        }
+        return stored;
+    }
+
     private static void insertRow(Connection connection, EncryptedEntry entry) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(INSERT)) {
             // The reserved id is written explicitly: the ciphertext AAD was built with it, so the
@@ -140,6 +202,7 @@ public final class VaultEntryDao {
             JdbcSupport.setBytesOrNull(statement, 9, entry.notesEnc());
             JdbcSupport.setBytesOrNull(statement, 10, entry.notesIv());
             statement.setString(11, entry.category().name());
+            JdbcSupport.setInstant(statement, 12, entry.passwordChangedAt());
             statement.executeUpdate();
         }
     }

@@ -248,6 +248,55 @@ public final class CryptoService {
         return gcm(Cipher.DECRYPT_MODE, dek, iv, entryAad(entryId, fieldLabel), ciphertext);
     }
 
+    // --- Generic authenticated encryption (backup files, #19) ------------------------------
+
+    /**
+     * Encrypts arbitrary bytes under a 256-bit key with a caller-supplied 12-byte IV and AAD.
+     *
+     * <p>Used by the encrypted backup format: the file header (format version, Argon2 parameters,
+     * salt and IV) is passed as AAD, so any header tampering fails authentication together with the
+     * ciphertext. Caller owns the IV; it must be random and unique for the key.
+     *
+     * @param key 32-byte key (e.g. derived from the master password with Argon2id)
+     * @param plaintext bytes to protect
+     * @param iv 12-byte random IV
+     * @param aad additional authenticated data bound to this ciphertext
+     * @return ciphertext with the 128-bit GCM tag appended
+     */
+    public static byte[] encryptWithAad(byte[] key, byte[] plaintext, byte[] iv, byte[] aad)
+            throws GeneralSecurityException {
+        requireKeyAndIv(key, iv);
+        Objects.requireNonNull(plaintext, "plaintext");
+        Objects.requireNonNull(aad, "aad");
+        return gcm(Cipher.ENCRYPT_MODE, key, iv, aad, plaintext);
+    }
+
+    /**
+     * Decrypts bytes produced by {@link #encryptWithAad(byte[], byte[], byte[], byte[])}.
+     *
+     * @throws javax.crypto.AEADBadTagException on any key, IV, ciphertext or AAD mismatch
+     */
+    public static byte[] decryptWithAad(byte[] key, byte[] ciphertext, byte[] iv, byte[] aad)
+            throws GeneralSecurityException {
+        requireKeyAndIv(key, iv);
+        Objects.requireNonNull(ciphertext, "ciphertext");
+        Objects.requireNonNull(aad, "aad");
+        return gcm(Cipher.DECRYPT_MODE, key, iv, aad, ciphertext);
+    }
+
+    private static void requireKeyAndIv(byte[] key, byte[] iv) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(iv, "iv");
+        if (key.length != DEK_LENGTH) {
+            throw new IllegalArgumentException(
+                    "key must be exactly " + DEK_LENGTH + " bytes");
+        }
+        if (iv.length != IV_LENGTH) {
+            throw new IllegalArgumentException(
+                    "iv must be exactly " + IV_LENGTH + " bytes");
+        }
+    }
+
     // --- AAD helpers -----------------------------------------------------------------------
 
     /** AAD for a vault field: {@code morgana:v1:entry:<entryId>|<fieldLabel>} as UTF-8. */
