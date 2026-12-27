@@ -162,6 +162,29 @@ class AuditServiceTest {
     }
 
     @Test
+    void failedUnlockCountUsesInsertionOrderWhenTheClockMovesBack() throws SQLException {
+        long beforeUnlock = auditService.recordEvent(userId, AuditEventType.UNLOCK_FAILED).logId();
+        long unlock = auditService.recordEvent(userId, AuditEventType.UNLOCK).logId();
+        long afterUnlock1 = auditService.recordEvent(userId, AuditEventType.UNLOCK_FAILED).logId();
+        long afterUnlock2 = auditService.recordEvent(userId, AuditEventType.UNLOCK_FAILED).logId();
+        // Simulate the clock moving backwards for the later events: created_at now sorts them
+        // before the successful unlock, but log_id insertion order is still 1..4.
+        try (Connection connection = database.dataSource().getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE audit_logs SET created_at = '2026-01-01 10:00:00' "
+                    + "WHERE log_id = " + beforeUnlock);
+            statement.executeUpdate("UPDATE audit_logs SET created_at = '2026-01-01 10:01:00' "
+                    + "WHERE log_id = " + unlock);
+            statement.executeUpdate("UPDATE audit_logs SET created_at = '2026-01-01 09:00:00' "
+                    + "WHERE log_id = " + afterUnlock1);
+            statement.executeUpdate("UPDATE audit_logs SET created_at = '2026-01-01 09:01:00' "
+                    + "WHERE log_id = " + afterUnlock2);
+        }
+
+        assertEquals(2, auditService.countFailedUnlocksSinceLastUnlock(userId));
+    }
+
+    @Test
     void auditLogNeverContainsSecretsOrPlaintextServiceNames() throws Exception {
         // The shared fixture created a plain user row; start from an empty database for a vault.
         userDao.deleteById(userId);
