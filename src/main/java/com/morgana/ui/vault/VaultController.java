@@ -5,6 +5,7 @@ import com.morgana.model.DecryptedEntry;
 import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.BackgroundTasks;
 import com.morgana.ui.common.Navigator;
+import com.morgana.ui.common.Route;
 import java.sql.SQLException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -16,7 +17,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -96,6 +99,10 @@ public final class VaultController {
     private ToggleButton allCategoryButton;
     private Category selectedFilter;
     private Runnable lockListener;
+    private ChangeListener<Route> routeListener;
+    private Dialog<?> activeDialog;
+    private Runnable activeDialogCleanup;
+    private boolean detached;
     private int loadSequence;
     private boolean busy;
 
@@ -123,11 +130,16 @@ public final class VaultController {
         searchField.textProperty().addListener((obs, old, now) -> applySearchFilter(now));
 
         buildCategoryButtons();
-        lockListener = () -> Platform.runLater(() -> {
-            session.removeLockListener(lockListener);
-            clearSensitiveState();
-        });
+
+        lockListener = () -> Platform.runLater(this::onVaultLocked);
+        routeListener = (obs, oldRoute, newRoute) -> {
+            if (newRoute != Route.VAULT) {
+                clearSensitiveState();
+                detach();
+            }
+        };
         session.addLockListener(lockListener);
+        navigator.currentRouteProperty().addListener(routeListener);
 
         setBusy(false);
         showDetail(null);
@@ -183,6 +195,7 @@ public final class VaultController {
     private void buildCategoryButtons() {
         ToggleGroup group = new ToggleGroup();
         allCategoryButton = new ToggleButton("All");
+        allCategoryButton.setMnemonicParsing(false);
         allCategoryButton.setToggleGroup(group);
         allCategoryButton.setSelected(true);
         allCategoryButton.setOnAction(event -> {
@@ -193,6 +206,7 @@ public final class VaultController {
         categoryBar.getChildren().add(allCategoryButton);
         for (Category category : Category.values()) {
             ToggleButton button = new ToggleButton(category.name());
+            button.setMnemonicParsing(false);
             button.setToggleGroup(group);
             button.setOnAction(event -> {
                 button.setSelected(true);
@@ -260,7 +274,19 @@ public final class VaultController {
 
     @FXML
     private void onRevealToggle() {
-        updatePasswordDisplay(entriesTable.getSelectionModel().getSelectedItem());
+        DecryptedEntry entry = entriesTable.getSelectionModel().getSelectedItem();
+        updatePasswordDisplay(entry);
+        if (entry != null && revealToggle.isSelected()) {
+            long entryId = entry.entryId();
+            BackgroundTasks.run(() -> {
+                session.recordSecretReveal(entryId);
+                return null;
+            }, ignored -> { }, error -> {
+                if (session.isUnlocked()) {
+                    showStatus("Could not record the audit event.");
+                }
+            });
+        }
     }
 
     // --- CRUD actions ----------------------------------------------------------------------
@@ -307,8 +333,17 @@ public final class VaultController {
         if (rootWindowAvailable()) {
             confirm.initOwner(rootSceneWindow());
         }
-        if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
-            return;
+        activeDialog = confirm;
+        activeDialogCleanup = () -> { };
+        try {
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+                return;
+            }
+        } finally {
+            if (activeDialog == confirm) {
+                activeDialog = null;
+                activeDialogCleanup = null;
+            }
         }
         long entryId = selected.entryId();
         clearStatus();
@@ -387,6 +422,10 @@ public final class VaultController {
 
         TextField service = new TextField(initial == null ? "" : initial.serviceName());
         service.setPromptText("Service name");
+        Button saveButton = (Button) dialog.getDialogPane().lookupButton(save);
+        saveButton.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> service.getText() == null || service.getText().trim().isEmpty(),
+                service.textProperty()));
         TextField username = new TextField(initial == null ? "" : initial.username());
         username.setPromptText("Username");
         PasswordField password = new PasswordField();
@@ -434,17 +473,43 @@ public final class VaultController {
                     notesChars,
                     category.getValue() == null ? Category.LOGIN : category.getValue());
         });
+        Runnable cleanup = () -> {
+            service.clear();
+            username.clear();
+            password.clear();
+            notes.clear();
+        };
+        activeDialog = dialog;
+        activeDialogCleanup = cleanup;
         try {
             return dialog.showAndWait();
         } finally {
-            password.clear();
-            notes.clear();
+            cleanup.run();
+            if (activeDialog == dialog) {
+                activeDialog = null;
+                activeDialogCleanup = null;
+            }
         }
+    }
+
+    private void onVaultLocked() {
+        clearSensitiveState();
+        detach();
+    }
+
+    private void detach() {
+        if (detached) {
+            return;
+        }
+        detached = true;
+        session.removeLockListener(lockListener);
+        navigator.currentRouteProperty().removeListener(routeListener);
     }
 
     // --- Helpers ---------------------------------------------------------------------------
 
     private void clearSensitiveState() {
+        closeActiveDialog();
         entriesTable.getSelectionModel().clearSelection();
         allEntries.clear();
         showDetail(null);
@@ -453,6 +518,20 @@ public final class VaultController {
         detailNotes.setText("");
         statusLabel.setText("");
         searchField.clear();
+    }
+
+    private void closeActiveDialog() {
+        Dialog<?> dialog = activeDialog;
+        Runnable cleanup = activeDialogCleanup;
+        activeDialog = null;
+        activeDialogCleanup = null;
+        if (cleanup != null) {
+            cleanup.run();
+        }
+        if (dialog != null) {
+            dialog.setResult(null);
+            dialog.close();
+        }
     }
 
     private void setBusy(boolean busy) {

@@ -10,6 +10,7 @@
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.VBox?>
 
@@ -31,7 +32,7 @@
     </top>
     <center>
         <SplitPane dividerPositions="0.65">
-            <TableView fx:id="entriesTable">
+            <TableView fx:id="entriesTable" minWidth="0">
                 <columns>
                     <TableColumn fx:id="serviceColumn" text="Service"/>
                     <TableColumn fx:id="usernameColumn" text="Username"/>
@@ -42,16 +43,16 @@
                     <Label text="No entries yet." styleClass="text-muted"/>
                 </placeholder>
             </TableView>
-            <VBox fx:id="detailPane" spacing="8">
+            <VBox fx:id="detailPane" spacing="8" minWidth="230" prefWidth="260">
                 <padding><Insets topRightBottomLeft="16"/></padding>
                 <Label text="Entry details" styleClass="title-3"/>
                 <Label fx:id="detailService" text="—" styleClass="title-2" wrapText="true"/>
                 <Label fx:id="detailUsername" wrapText="true"/>
-                <HBox spacing="8" alignment="CENTER_LEFT">
+                <FlowPane hgap="8" vgap="4" alignment="CENTER_LEFT">
                     <Label text="Password:"/>
                     <Label fx:id="detailPassword" text="••••••••"/>
                     <CheckBox fx:id="revealToggle" text="Reveal" onAction="#onRevealToggle"/>
-                </HBox>
+                </FlowPane>
                 <Label fx:id="detailNotes" wrapText="true"/>
                 <Label fx:id="detailCategory"/>
                 <Label fx:id="detailUpdated"/>

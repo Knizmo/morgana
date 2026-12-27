@@ -409,6 +409,22 @@ public final class VaultSessionManager implements AutoCloseable {
     }
 
     /**
+     * Records in the audit log that the user revealed a stored secret in the UI
+     * ({@link AuditEventType#REVEAL_PASSWORD}), tied to {@code entryId}. Requires an unlocked vault
+     * and an entry that belongs to it.
+     *
+     * @throws VaultLockedException if the vault is locked
+     * @throws IllegalArgumentException if the entry is not part of this vault
+     */
+    public synchronized void recordSecretReveal(long entryId) throws SQLException {
+        requireUnlocked();
+        if (!decryptedEntries.containsKey(entryId)) {
+            throw new IllegalArgumentException("No entry " + entryId + " in this vault");
+        }
+        audit(AuditEventType.REVEAL_PASSWORD, entryId);
+    }
+
+    /**
      * Runs {@code reader} over the live decrypted cache while holding this session's monitor.
      *
      * <p>Used by backup export: because {@code lock()} is synchronized on the same monitor, an
