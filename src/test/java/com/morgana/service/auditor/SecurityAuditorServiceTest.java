@@ -54,6 +54,43 @@ class SecurityAuditorServiceTest {
     }
 
     @Test
+    void entriesWithoutAPasswordAreSkipped() {
+        AuditReport report = service(BY_LENGTH).audit(List.of(
+                entry(1, "Note A", "", Category.NOTE, 0),
+                entry(2, "Note B", "", Category.NOTE, 0),
+                entry(3, "Mail", "cccccccccccccccc", Category.LOGIN, 0)));
+
+        assertEquals(1, report.ranked().size());
+        assertEquals(0, report.reusedCount());
+    }
+
+    @Test
+    void healthScoreAveragesTiersAndPenalisesReuseAndAge() {
+        assertEquals(100, service(BY_LENGTH).audit(List.of()).healthScore());
+        assertEquals(50, service(BY_LENGTH).audit(List.of(
+                entry(1, "svc", "cccccccccccccccc", Category.LOGIN, 0),        // STRONG 100
+                entry(2, "svc", "aaaa", Category.LOGIN, 0))).healthScore());   // CRITICAL 0
+        assertEquals(50, service(ALWAYS_STRONG).audit(List.of(
+                entry(1, "svc", "same", Category.LOGIN, 0),
+                entry(2, "svc", "same", Category.LOGIN, 0))).healthScore());   // reused: halved
+        assertEquals(90, service(ALWAYS_STRONG).audit(List.of(
+                entry(1, "svc", "unique", Category.LOGIN, 366))).healthScore()); // old: -10%
+    }
+
+    @Test
+    void onlyWeakReusedOrOldEntriesNeedAttention() {
+        List<EntryRisk> queue = service(BY_LENGTH).audit(List.of(
+                entry(1, "strong", "cccccccccccccccc", Category.LOGIN, 365),
+                entry(2, "moderate", "dddddddddddd", Category.LOGIN, 0),
+                entry(3, "old", "eeeeeeeeeeeeeeee", Category.LOGIN, 366),
+                entry(4, "weak", "bbbbbbbb", Category.LOGIN, 0),
+                entry(5, "critical", "aaaa", Category.LOGIN, 0))).needingAttention();
+
+        assertEquals(List.of("critical", "weak", "old"),
+                queue.stream().map(EntryRisk::serviceName).toList());
+    }
+
+    @Test
     void ranksMoreUrgentTiersFirst() {
         List<DecryptedEntry> entries = List.of(
                 entry(1, "svc", "cccccccccccccccc", Category.LOGIN, 0), // 16 -> STRONG

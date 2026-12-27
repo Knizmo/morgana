@@ -1,0 +1,33 @@
+/* Strength tiers. The pie numbers its slices data0..data3 in StrengthTier order. */
+.dashboard {
+    -tier-critical: #dc3c3d;
+    -tier-weak: #f18a59;
+    -tier-moderate: #fbb315;
+    -tier-strong: #0aac23;
+}
+
+.dashboard .chart-pie {
+    -fx-border-color: -color-bg-default;
+    -fx-border-width: 1;
+    -fx-background-insets: 0;
+}
+
+.dashboard .default-color0.chart-pie { -fx-pie-color: -tier-critical; -fx-background-color: -tier-critical; }
+.dashboard .default-color1.chart-pie { -fx-pie-color: -tier-weak; -fx-background-color: -tier-weak; }
+.dashboard .default-color2.chart-pie { -fx-pie-color: -tier-moderate; -fx-background-color: -tier-moderate; }
+.dashboard .default-color3.chart-pie { -fx-pie-color: -tier-strong; -fx-background-color: -tier-strong; }
+
+.dashboard .tier-dot {
+    -fx-min-width: 10;
+    -fx-min-height: 10;
+    -fx-max-width: 10;
+    -fx-max-height: 10;
+    -fx-background-radius: 5;
+}
+
+.dashboard .tier-critical { -fx-background-color: -tier-critical; }
+.dashboard .tier-weak { -fx-background-color: -tier-weak; }
+.dashboard .tier-moderate { -fx-background-color: -tier-moderate; }
+.dashboard .tier-strong { -fx-background-color: -tier-strong; }
+
+.dashboard .score { -fx-font-size: 56; -fx-font-weight: bold; }

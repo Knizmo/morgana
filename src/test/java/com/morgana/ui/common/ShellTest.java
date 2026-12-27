@@ -1,5 +1,6 @@
 package com.morgana.ui.common;
 
+import static com.morgana.ui.common.FxToolkit.onFxThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,9 +11,7 @@ import com.morgana.service.crypto.Argon2Params;
 import com.morgana.service.session.VaultSessionManager;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Path;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
@@ -32,7 +31,7 @@ class ShellTest {
 
     @BeforeAll
     static void startJavaFx() {
-        Platform.startup(() -> { });
+        FxToolkit.start();
     }
 
     @Test
@@ -77,11 +76,5 @@ class ShellTest {
 
         assertFalse(workOnFx.get(10, TimeUnit.SECONDS), "slow work must not block the window");
         assertTrue(callbackOnFx.get(10, TimeUnit.SECONDS), "only the FX thread may update the UI");
-    }
-
-    private static <T> T onFxThread(Callable<T> action) throws Exception {
-        FutureTask<T> task = new FutureTask<>(action);
-        Platform.runLater(task);
-        return task.get(10, TimeUnit.SECONDS);
     }
 }
