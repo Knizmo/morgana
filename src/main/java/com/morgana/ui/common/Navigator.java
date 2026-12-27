@@ -1,8 +1,10 @@
 package com.morgana.ui.common;
 
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.session.VaultSessionManager;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.util.Objects;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -23,16 +25,24 @@ public final class Navigator {
 
     private final Pane content;
     private final VaultSessionManager session;
+    private final AuditService audit;
 
     private final ReadOnlyObjectWrapper<Route> currentRoute = new ReadOnlyObjectWrapper<>();
 
     /**
      * @param content the area whose children are replaced by the current screen
      * @param session handed to every screen controller
+     * @param audit handed to the controllers that ask for it
      */
-    public Navigator(Pane content, VaultSessionManager session) {
+    public Navigator(Pane content, VaultSessionManager session, AuditService audit) {
         this.content = Objects.requireNonNull(content, "content");
         this.session = Objects.requireNonNull(session, "session");
+        this.audit = audit;
+    }
+
+    /** For tests of screens that do not use the audit log. */
+    public Navigator(Pane content, VaultSessionManager session) {
+        this(content, session, null);
     }
 
     /** Loads the route's screen and shows it in place of the current one. */
@@ -58,9 +68,17 @@ public final class Navigator {
         }
     }
 
-    /** Every screen controller needs a public {@code (VaultSessionManager, Navigator)} constructor. */
+    /**
+     * Every screen controller needs a public {@code (VaultSessionManager, Navigator)} constructor,
+     * or {@code (VaultSessionManager, Navigator, AuditService)} if it works with the audit log.
+     */
     private Object createController(Class<?> type) {
         try {
+            for (Constructor<?> constructor : type.getConstructors()) {
+                if (constructor.getParameterCount() == 3) {
+                    return constructor.newInstance(session, this, audit);
+                }
+            }
             return type.getConstructor(VaultSessionManager.class, Navigator.class)
                     .newInstance(session, this);
         } catch (ReflectiveOperationException e) {

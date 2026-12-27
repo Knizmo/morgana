@@ -1,5 +1,6 @@
 package com.morgana.ui.common;
 
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.session.VaultSessionManager;
 import java.util.List;
 import java.util.Objects;
@@ -24,16 +25,18 @@ public final class ShellController {
     @FXML private StackPane content;
 
     private final VaultSessionManager session;
+    private final AuditService audit;
     private Navigator navigator;
 
-    public ShellController(VaultSessionManager session) {
+    public ShellController(VaultSessionManager session, AuditService audit) {
         this.session = Objects.requireNonNull(session, "session");
+        this.audit = Objects.requireNonNull(audit, "audit");
     }
 
     /** Called by JavaFX once the {@code @FXML} fields above are filled in. */
     @FXML
     private void initialize() {
-        navigator = new Navigator(content, session);
+        navigator = new Navigator(content, session, audit);
         // Auto-lock runs on its own thread, so go back to the JavaFX thread to change the screen.
         session.addLockListener(() -> Platform.runLater(() -> navigator.show(Route.UNLOCK)));
 
