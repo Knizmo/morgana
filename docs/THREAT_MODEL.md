@@ -78,6 +78,26 @@ What reaches disk is therefore *useless to an attacker who does not already poss
   - *Mitigation:* automatic clipboard auto-clear after 20 s; explicit "clear clipboard" action; copy events audited.
 - **Clipboard snooping within the 20 s window:** accepted residual risk — the OS clipboard is inherently shared and outside Morgana's trust boundary (§4).
 
+### 3.4 Windows clipboard history and cloud clipboard — spike result (issue #15)
+
+Windows keeps clipboard history (Win+V) and optional cloud clipboard sync, and clipboard monitors
+can observe copied text. To opt a copied value out of those, a Windows application sets the
+registered clipboard formats `ExcludeClipboardContentFromMonitorProcessing`,
+`CanIncludeInClipboardHistory` and `CanUploadToCloudClipboard` alongside the text.
+
+**Spike result:** JavaFX's `Clipboard` / `ClipboardContent` API only supports standard content types
+(plain text, HTML, RTF, URLs, images, files and custom MIME `DataFormat`s). It exposes no way to
+register or set arbitrary native Windows clipboard formats. Setting them would require a native
+Win32 clipboard call (`RegisterClipboardFormat` + `OpenClipboard`/`SetClipboardData`, for example
+through JNA/JNI), adding a native dependency owned by the build/package issue (#22).
+
+**Decision for #15:** no native integration. Mitigation is the 20-second auto-clear (only when the
+clipboard still holds Morgana's value), immediate clearing on vault lock and on exit, and a
+countdown toast in the Vault Manager. **Residual risk (accepted):** on Windows with clipboard
+history or cloud clipboard sync enabled, a copied secret can remain in that history/sync even after
+the system clipboard is cleared, and any clipboard monitor can read it during the 20-second window.
+The native formats can be added in a follow-up packaging change.
+
 ## 4. Trust Boundaries
 
 Morgana defines three zones. Data only ever flows *from* untrusted zones *into* the trusted zone for the minimum time needed.

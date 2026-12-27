@@ -492,6 +492,25 @@ class VaultSessionManagerTest {
     }
 
     @Test
+    void recordSecretCopyWritesAnAuditEventAndRequiresAnUnlockedVault() throws Exception {
+        session.createVault(USERNAME, "master-password".toCharArray());
+        DecryptedEntry entry = session.createEntry("Bank", "alice", "pw".toCharArray(), null,
+                Category.LOGIN);
+        long ownerId = session.vaultUser().orElseThrow().userId();
+
+        session.recordSecretCopy(entry.entryId());
+
+        List<AuditEvent> events = new AuditLogDao(database.dataSource()).findByUserId(ownerId);
+        assertTrue(events.stream().anyMatch(e ->
+                e.eventType() == AuditEventType.COPY_PASSWORD
+                        && Long.valueOf(entry.entryId()).equals(e.entryId())));
+
+        session.lock();
+        assertThrows(VaultLockedException.class,
+                () -> session.recordSecretCopy(entry.entryId()));
+    }
+
+    @Test
     void notesAreOptionalAndStoredAsNullColumns() throws Exception {
         session.createVault(USERNAME, "master-password".toCharArray());
         DecryptedEntry created = session.createEntry("Service", "bob", "pw".toCharArray(), null,

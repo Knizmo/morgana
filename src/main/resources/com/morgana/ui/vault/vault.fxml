@@ -27,6 +27,7 @@
                 <Button fx:id="addButton" text="Add entry" onAction="#onAdd"/>
             </HBox>
             <HBox fx:id="categoryBar" spacing="6"/>
+            <Label fx:id="toastLabel" wrapText="true" styleClass="text-muted"/>
             <Label fx:id="statusLabel" wrapText="true" style="-fx-text-fill: #e5534b;"/>
         </VBox>
     </top>
@@ -56,6 +57,12 @@
                 <Label fx:id="detailNotes" wrapText="true"/>
                 <Label fx:id="detailCategory"/>
                 <Label fx:id="detailUpdated"/>
+                <HBox spacing="8">
+                    <Button fx:id="copyUsernameButton" text="Copy username"
+                            onAction="#onCopyUsername"/>
+                    <Button fx:id="copyPasswordButton" text="Copy password"
+                            onAction="#onCopyPassword"/>
+                </HBox>
                 <HBox spacing="8">
                     <Button fx:id="editButton" text="Edit" onAction="#onEdit"/>
                     <Button fx:id="deleteButton" text="Delete" onAction="#onDelete"/>
