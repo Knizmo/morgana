@@ -2,6 +2,7 @@ package com.morgana.ui.vault;
 
 import com.morgana.model.Category;
 import com.morgana.model.DecryptedEntry;
+import com.morgana.service.session.ClipboardService;
 import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.BackgroundTasks;
 import com.morgana.ui.common.Navigator;
@@ -16,6 +17,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -44,6 +47,7 @@ import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
 /**
  * Controller for {@code vault/vault.fxml}: the Vault Manager.
@@ -68,12 +72,14 @@ public final class VaultController {
 
     private final VaultSessionManager session;
     private final Navigator navigator;
+    private final ClipboardService clipboard;
 
     @FXML private TextField searchField;
     @FXML private HBox categoryBar;
     @FXML private Button addButton;
     @FXML private ProgressIndicator progress;
     @FXML private Label statusLabel;
+    @FXML private Label toastLabel;
 
     @FXML private TableView<DecryptedEntry> entriesTable;
     @FXML private TableColumn<DecryptedEntry, String> serviceColumn;
@@ -91,6 +97,8 @@ public final class VaultController {
     @FXML private Label detailUpdated;
     @FXML private Button editButton;
     @FXML private Button deleteButton;
+    @FXML private Button copyUsernameButton;
+    @FXML private Button copyPasswordButton;
 
     private final ObservableList<DecryptedEntry> allEntries = FXCollections.observableArrayList();
     private final FilteredList<DecryptedEntry> filtered = new FilteredList<>(allEntries, e -> true);
@@ -105,10 +113,18 @@ public final class VaultController {
     private boolean detached;
     private int loadSequence;
     private boolean busy;
+    private Timeline toastTimeline;
+    private String toastWhat;
 
     public VaultController(VaultSessionManager session, Navigator navigator) {
+        this(session, navigator, new ClipboardService(session));
+    }
+
+    /** Package-private for tests that supply a fake clipboard. */
+    VaultController(VaultSessionManager session, Navigator navigator, ClipboardService clipboard) {
         this.session = Objects.requireNonNull(session, "session");
         this.navigator = Objects.requireNonNull(navigator, "navigator");
+        this.clipboard = Objects.requireNonNull(clipboard, "clipboard");
     }
 
     @FXML
@@ -130,6 +146,7 @@ public final class VaultController {
         searchField.textProperty().addListener((obs, old, now) -> applySearchFilter(now));
 
         buildCategoryButtons();
+        clipboard.start();
 
         lockListener = () -> Platform.runLater(this::onVaultLocked);
         routeListener = (obs, oldRoute, newRoute) -> {
@@ -290,6 +307,40 @@ public final class VaultController {
     }
 
     // --- CRUD actions ----------------------------------------------------------------------
+
+    @FXML
+    private void onCopyUsername() {
+        copySelected(false);
+    }
+
+    @FXML
+    private void onCopyPassword() {
+        copySelected(true);
+    }
+
+    private void copySelected(boolean password) {
+        DecryptedEntry entry = entriesTable.getSelectionModel().getSelectedItem();
+        if (entry == null) {
+            return;
+        }
+        clearStatus();
+        try {
+            if (password) {
+                clipboard.copySecret(entry.password());
+                startToast("Password");
+                long entryId = entry.entryId();
+                BackgroundTasks.run(() -> {
+                    session.recordSecretCopy(entryId);
+                    return null;
+                }, ignored -> { }, error -> { });
+            } else {
+                clipboard.copyText(entry.username());
+                startToast("Username");
+            }
+        } catch (RuntimeException e) {
+            showStatus("Could not copy to the clipboard.");
+        }
+    }
 
     @FXML
     private void onAdd() {
@@ -504,6 +555,7 @@ public final class VaultController {
         detached = true;
         session.removeLockListener(lockListener);
         navigator.currentRouteProperty().removeListener(routeListener);
+        clipboard.close();
     }
 
     // --- Helpers ---------------------------------------------------------------------------
@@ -517,6 +569,8 @@ public final class VaultController {
         detailPassword.setText(MASK);
         detailNotes.setText("");
         statusLabel.setText("");
+        stopToast();
+        toastLabel.setText("");
         searchField.clear();
     }
 
@@ -549,6 +603,36 @@ public final class VaultController {
         boolean hasSelection = entriesTable.getSelectionModel().getSelectedItem() != null;
         editButton.setDisable(busy || !hasSelection);
         deleteButton.setDisable(busy || !hasSelection);
+        copyUsernameButton.setDisable(busy || !hasSelection);
+        copyPasswordButton.setDisable(busy || !hasSelection);
+    }
+
+    private void startToast(String what) {
+        stopToast();
+        toastWhat = what;
+        updateToast();
+        toastTimeline = new Timeline(new KeyFrame(Duration.seconds(1), event -> updateToast()));
+        toastTimeline.setCycleCount(Timeline.INDEFINITE);
+        toastTimeline.play();
+    }
+
+    private void updateToast() {
+        java.time.Duration left = clipboard.remaining();
+        if (left.isZero()) {
+            toastLabel.setText("");
+            stopToast();
+            return;
+        }
+        long seconds = (left.toMillis() + 999) / 1000;
+        toastLabel.setText(toastWhat + " copied — clipboard clears in " + seconds + " s");
+    }
+
+    private void stopToast() {
+        if (toastTimeline != null) {
+            toastTimeline.stop();
+            toastTimeline = null;
+        }
+        toastWhat = null;
     }
 
     private boolean rootWindowAvailable() {
