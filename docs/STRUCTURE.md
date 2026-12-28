@@ -78,7 +78,7 @@ The shell (`ui/common`) already has a route for every screen and shows a "Coming
 | `DASHBOARD` | `dashboard/dashboard.fxml` | #16 |
 | `AUDIT_LOG` | `auditlog/audit-log.fxml` | #20 |
 
-- **Controllers** need a public `(VaultSessionManager, Navigator)` constructor. Use the session they receive; never create a second one.
+- **Controllers** need a public `(VaultSessionManager, Navigator)` constructor, or `(VaultSessionManager, Navigator, AuditService)` if they work with the audit log. Use the objects they receive; never create a second session.
 - **Change screen** with `navigator.show(Route.VAULT)`. The menu is hidden on `UNLOCK` and appears on every other route.
 - **Slow work** (Argon2id unlock, scoring) goes through `BackgroundTasks.run(work, onSuccess, onError)`. Only the two callbacks may touch the UI.
 - **Tests** that need JavaFX call `FxToolkit.start()` (`src/test`, `ui/common`), never `Platform.startup` directly: it may only run once per test run.

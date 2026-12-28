@@ -3,6 +3,7 @@ package com.morgana;
 import atlantafx.base.theme.PrimerDark;
 import com.morgana.dao.DatabaseConfig;
 import com.morgana.dao.MigrationRunner;
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.session.AutoLockService;
 import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.CrashHandler;
@@ -39,6 +40,7 @@ public class MorganaApp extends Application {
         database = DatabaseConfig.forFile(AppFolder.prepare().resolve("morgana.db"));
         new MigrationRunner(database.dataSource()).migrate();
         VaultSessionManager session = new VaultSessionManager(database.dataSource());
+        AuditService audit = new AuditService(database.dataSource());
         autoLock = new AutoLockService(session);
         autoLock.start();
         new CrashHandler(session::lock).install();
@@ -47,7 +49,7 @@ public class MorganaApp extends Application {
 
         FXMLLoader loader = new FXMLLoader(
                 MorganaApp.class.getResource("/com/morgana/ui/common/shell.fxml"));
-        loader.setControllerFactory(type -> new ShellController(session));
+        loader.setControllerFactory(type -> new ShellController(session, audit));
         Parent shell = loader.load();
         ShellController controller = loader.getController();
         controller.navigator().show(Route.UNLOCK);

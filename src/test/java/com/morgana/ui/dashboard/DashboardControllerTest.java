@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.morgana.dao.DatabaseConfig;
 import com.morgana.dao.MigrationRunner;
+import com.morgana.model.AuditEventType;
 import com.morgana.model.Category;
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.auditor.EntryRisk;
 import com.morgana.service.auditor.PasswordClassifier;
 import com.morgana.service.auditor.StrengthTier;
@@ -16,6 +18,7 @@ import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.FxToolkit;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -41,6 +44,7 @@ class DashboardControllerTest {
     @TempDir Path temp;
     private DatabaseConfig database;
     private VaultSessionManager session;
+    private AuditService auditLog;
 
     static boolean noScreen() {
         return GraphicsEnvironment.isHeadless();
@@ -53,6 +57,7 @@ class DashboardControllerTest {
         new MigrationRunner(database.dataSource()).migrate();
         session = new VaultSessionManager(
                 database.dataSource(), new Argon2Params(8192, 1, 1, 32)); // fast, tests only
+        auditLog = new AuditService(database.dataSource());
         session.createVault("user", "correct horse battery".toCharArray());
     }
 
@@ -129,6 +134,27 @@ class DashboardControllerTest {
         Thread.sleep(200); // let the callback reach the JavaFX thread
 
         assertFalse(onFxThread(() -> screen.lookup("#report").isVisible()));
+        assertEquals(List.of(), savedRiskScores());
+    }
+
+    @Test
+    void savesTheScoreOnlyWhenItChanges() throws Exception {
+        long bad = add("Bank", "1234").entryId();
+        add("Mail", "a-long-unique-password");
+
+        waitUntilVisible(open(() -> Optional.of(BY_LENGTH)), "#report");
+        waitUntilVisible(open(() -> Optional.of(BY_LENGTH)), "#report");
+        assertEquals(List.of(50), savedRiskScores());
+
+        session.deleteEntry(bad);
+        waitUntilVisible(open(() -> Optional.of(BY_LENGTH)), "#report");
+        assertEquals(List.of(0, 50), savedRiskScores());
+    }
+
+    private List<Integer> savedRiskScores() throws Exception {
+        return auditLog.allEvents(session.vaultUser().orElseThrow().userId()).stream()
+                .filter(event -> event.eventType() == AuditEventType.AUDIT_RUN)
+                .map(event -> event.riskScore()).toList();
     }
 
     @Test
@@ -149,7 +175,7 @@ class DashboardControllerTest {
 
     private Parent open(Callable<Optional<? extends PasswordClassifier>> model) throws Exception {
         FXMLLoader loader = new FXMLLoader(DashboardController.class.getResource("dashboard.fxml"));
-        loader.setControllerFactory(type -> new DashboardController(session, model));
+        loader.setControllerFactory(type -> new DashboardController(session, auditLog, model));
         return onFxThread(loader::load);
     }
 
