@@ -22,8 +22,23 @@ public final class FeatureExtractor {
     static final int UPPERCASE = 1;
     static final int DIGIT = 2;
     static final int SYMBOL = 3;
+
+    private static final String[] KEYBOARD = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    private static final String SHIFTED_DIGITS = "!@#$%^&*()";
+
     /** Created once: loading zxcvbn's dictionaries is expensive. Holds no password. */
     private final Zxcvbn zxcvbn = new Zxcvbn();
+    private final NgramModel ngrams;
+
+    /** Uses the n-gram table shipped with the app. */
+    public FeatureExtractor() {
+        this(NgramModel.loadFromClasspath());
+    }
+
+    /** For training (#58), which scores passwords with tables they were not counted in. */
+    public FeatureExtractor(NgramModel ngrams) {
+        this.ngrams = Objects.requireNonNull(ngrams, "ngrams");
+    }
 
     /**
      * Computes the model features of one password.
@@ -64,7 +79,54 @@ public final class FeatureExtractor {
                 classCount,
                 transitions,
                 entropy,
-                zxcvbnLog10);
+                zxcvbnLog10,
+                longestSequence(password),
+                ngrams.surprise(password));
+    }
+
+    /**
+     * Length of the longest run in which every character is a neighbour of the one before it: on
+     * the keyboard ({@code qwerty}, {@code 1q2w3e}, {@code 12345}), in the alphabet
+     * ({@code abcd}), or the same key again ({@code aaaa}). Shifted digits count as their key.
+     */
+    static int longestSequence(char[] password) {
+        int longest = 0;
+        int run = 0;
+        for (int i = 0; i < password.length; i++) {
+            run = i > 0 && areNeighbours(password[i - 1], password[i]) ? run + 1 : 1;
+            longest = Math.max(longest, run);
+        }
+        return longest;
+    }
+
+    private static boolean areNeighbours(char first, char second) {
+        char a = unshift(first);
+        char b = unshift(second);
+        if (a == b || (isLatinLetter(a) && isLatinLetter(b) && Math.abs(a - b) == 1)) {
+            return true;
+        }
+        for (int rowA = 0; rowA < KEYBOARD.length; rowA++) {
+            int columnA = KEYBOARD[rowA].indexOf(a);
+            if (columnA < 0) {
+                continue;
+            }
+            for (int rowB = Math.max(0, rowA - 1); rowB <= rowA + 1 && rowB < KEYBOARD.length; rowB++) {
+                int columnB = KEYBOARD[rowB].indexOf(b);
+                if (columnB >= 0 && Math.abs(columnA - columnB) <= 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static char unshift(char c) {
+        int digit = SHIFTED_DIGITS.indexOf(c);
+        return digit >= 0 ? KEYBOARD[0].charAt(digit) : Character.toLowerCase(c);
+    }
+
+    private static boolean isLatinLetter(char c) {
+        return c >= 'a' && c <= 'z';
     }
 
     /** @return the class of one character: LOWERCASE, UPPERCASE, DIGIT or SYMBOL */

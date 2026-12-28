@@ -143,7 +143,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 
 | Rule | Why (what it stops) | Issue | Status |
 | --- | --- | --- | --- |
-| Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8 | ⏳ |
+| Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8, #58 | ✅ |
 | Load the model only from the classpath, verify its SHA-256, and deserialize with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) | A replaced model file running attacker code during Java deserialization | #11 | ✅ |
 | Backups: verify the GCM tag **before** parsing anything; no Java deserialization in the backup format | A crafted backup file attacking the importer | #19 | ✅ |
 | Publish SHA-256 checksums of the installers | Users running a modified installer | #22 | ⏳ |
@@ -162,7 +162,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Audit history survives entry deletion (`entry_id` set to NULL, row kept) | Deleting an entry erasing the evidence | #3 | ✅ |
 | `event_type` comes from a fixed enum, never free text; `IMPORT` added for #38 | Secrets or attacker-controlled text ending up in the log | #18 | ✅ |
 | Passwords and per-entry feature values are never logged | The log becoming a second, unencrypted copy of the secrets | #11 | ✅ |
-| The app shows "N failed unlocks since your last unlock" and tamper alerts | Logging events that nobody ever sees | #18, #20 | ⏳ |
+| The app shows "N failed unlocks since your last unlock" and tamper alerts | Logging events that nobody ever sees | #18, #20 | ✅ |
 
 ## A10 — Mishandling of Exceptional Conditions
 

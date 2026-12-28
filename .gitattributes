@@ -13,6 +13,7 @@ mvnw                                   text eol=lf
 # Binary files: never touched, never diffed as text
 *.jar   binary
 *.model binary
+*.bin   binary
 *.png  binary
 *.jpg  binary
 *.ico  binary

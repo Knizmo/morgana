@@ -15,7 +15,7 @@ import weka.core.Instance;
 import weka.core.Instances;
 
 /**
- * {@link PasswordClassifier} backed by the trained Weka Random Forest (#8).
+ * {@link PasswordClassifier} backed by the trained Weka Random Forest (#8, #58).
  *
  * <p>The model is a Java-serialized object, so loading it is the project's one deserialization
  * point and is hardened accordingly (OWASP A08): its SHA-256 is verified against the value pinned
@@ -28,13 +28,16 @@ public final class WekaPasswordClassifier implements PasswordClassifier {
 
     private static final String MODEL_RESOURCE = "/models/auditor.model";
 
-    /** SHA-256 of {@code models/auditor.model}, pinned from #8 (docs/AI_EVALUATION.md).
+    /** SHA-256 of {@code models/auditor.model}, pinned from #58 (docs/AI_EVALUATION.md).
      *  Retraining the model changes this; update it here and in the doc together. */
     private static final String MODEL_SHA256 =
-            "c9f19cd42ff2ebd4178e4c3bdba3187da129fcb1ab7bf512c34ec9997248dd86";
+            "f4cf6bd21fab49975d6a3abfd0d21d757e419d9c46ceb681f4c6b7c391705201";
 
     /** Only JDK and Weka classes may appear in the serialized graph; everything else is refused. */
     private static final String DESERIALIZATION_ALLOWLIST = "java.**;weka.**;!*";
+
+    /** Below 10^8 guesses zxcvbn scores a password 2 or less out of 4. */
+    private static final double EASY_TO_GUESS_LOG10 = 8.0;
 
     private final Classifier model;
     private final Instances header;
@@ -72,10 +75,20 @@ public final class WekaPasswordClassifier implements PasswordClassifier {
         instance.setClassMissing();
         try {
             int index = (int) Math.round(model.classifyInstance(instance));
-            return StrengthTier.values()[index];
+            return withSafetyRule(StrengthTier.values()[index], features.zxcvbnLog10());
         } catch (Exception e) {
             throw new IllegalStateException("model failed to classify an entry", e);
         }
+    }
+
+    /**
+     * Never calls a password STRONG when zxcvbn finds it easy to guess (score 2 or less, the bar a
+     * new master password must also clear): the user is warned instead. The model only knows
+     * the attacks it was trained on; zxcvbn also knows names, dates and common words.
+     */
+    public static StrengthTier withSafetyRule(StrengthTier tier, double zxcvbnLog10) {
+        boolean easyToGuess = zxcvbnLog10 < EASY_TO_GUESS_LOG10;
+        return tier == StrengthTier.STRONG && easyToGuess ? StrengthTier.WEAK : tier;
     }
 
     private static byte[] readResource() throws IOException {
@@ -103,7 +116,7 @@ public final class WekaPasswordClassifier implements PasswordClassifier {
         return hex.toString();
     }
 
-    /** Rebuilds the training header (9 features + nominal tier) so classified instances match. */
+    /** Rebuilds the training header (12 features + nominal tier) so classified instances match. */
     private static Instances buildHeader() {
         ArrayList<Attribute> attributes = new ArrayList<>();
         for (String name : PasswordFeatures.MODEL_FEATURE_NAMES) {

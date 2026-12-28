@@ -18,6 +18,8 @@ import java.util.List;
  * @param classTransitions how often the class changes between neighbouring characters
  * @param shannonEntropy   unpredictability of the characters, in bits per character
  * @param zxcvbnLog10      log10 of zxcvbn's estimated number of guesses
+ * @param longestSequence  length of the longest keyboard, alphabet or repeat run ({@code qwerty})
+ * @param ngramLog10       how unusual the character sequence is, from {@link NgramModel}
  */
 public record PasswordFeatures(
         int length,
@@ -28,7 +30,9 @@ public record PasswordFeatures(
         int classCount,
         int classTransitions,
         double shannonEntropy,
-        double zxcvbnLog10) {
+        double zxcvbnLog10,
+        int longestSequence,
+        double ngramLog10) {
 
     /**
      * Names of the model features, in the exact order of {@link #toModelVector()}.
@@ -44,7 +48,10 @@ public record PasswordFeatures(
             "classCount",
             "classTransitions",
             "shannonEntropy",
-            "zxcvbnLog10");
+            "zxcvbnLog10",
+            "longestSequence",
+            "ngramLog10",
+            "ngramPerCharacter");
 
     /** Checks that the numbers are consistent, to catch bugs in the extractor early. */
     public PasswordFeatures {
@@ -63,7 +70,8 @@ public record PasswordFeatures(
     public double[] toModelVector() {
         return new double[] {
             length, lowercase, uppercase, digits, symbols,
-            classCount, classTransitions, shannonEntropy, zxcvbnLog10
+            classCount, classTransitions, shannonEntropy, zxcvbnLog10,
+            longestSequence, ngramLog10, ngramLog10 / (length + 1)
         };
     }
 }
