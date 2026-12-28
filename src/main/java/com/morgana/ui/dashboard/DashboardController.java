@@ -1,5 +1,8 @@
 package com.morgana.ui.dashboard;
 
+import com.morgana.model.AuditEvent;
+import com.morgana.model.AuditEventType;
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.auditor.AuditReport;
 import com.morgana.service.auditor.EntryRisk;
 import com.morgana.service.auditor.PasswordClassifier;
@@ -9,7 +12,11 @@ import com.morgana.service.auditor.WekaPasswordClassifier;
 import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.BackgroundTasks;
 import com.morgana.ui.common.Navigator;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -43,6 +50,7 @@ public final class DashboardController {
     }
 
     private final VaultSessionManager session;
+    private final AuditService auditLog;
     private final Callable<Optional<? extends PasswordClassifier>> classifierLoader;
 
     @FXML private Node progress;
@@ -66,14 +74,16 @@ public final class DashboardController {
     @FXML private TableColumn<EntryRisk, String> reasonsColumn;
 
     /** Called by the {@link Navigator}; this screen has nowhere to navigate to. */
-    public DashboardController(VaultSessionManager session, Navigator navigator) {
-        this(session, () -> Model.CLASSIFIER);
+    public DashboardController(VaultSessionManager session, Navigator navigator,
+            AuditService auditLog) {
+        this(session, auditLog, () -> Model.CLASSIFIER);
     }
 
     /** For tests that need a missing or a predictable model. */
-    DashboardController(VaultSessionManager session,
+    DashboardController(VaultSessionManager session, AuditService auditLog,
             Callable<Optional<? extends PasswordClassifier>> classifierLoader) {
         this.session = Objects.requireNonNull(session, "session");
+        this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
         this.classifierLoader = Objects.requireNonNull(classifierLoader, "classifierLoader");
     }
 
@@ -97,7 +107,35 @@ public final class DashboardController {
         if (classifier.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new SecurityAuditorService(classifier.get()).audit(session.getEntries()));
+        AuditReport result = new SecurityAuditorService(classifier.get()).audit(session.getEntries());
+        recordScore(result);
+        return Optional.of(result);
+    }
+
+    /**
+     * Saves the score for the trend chart in the audit log (#20) as a risk score, 0 (healthy) to
+     * 100. Opening the screen again on the same day with the same score adds nothing.
+     */
+    private void recordScore(AuditReport result) {
+        if (result.ranked().isEmpty() || !session.isUnlocked()) {
+            return; // nothing scored, or locked halfway through and scored wiped passwords
+        }
+        try {
+            long userId = session.vaultUser().orElseThrow().userId();
+            int riskScore = 100 - result.healthScore();
+            Optional<AuditEvent> last = auditLog.allEvents(userId).stream()
+                    .filter(event -> event.eventType() == AuditEventType.AUDIT_RUN)
+                    .max(Comparator.comparingLong(AuditEvent::logId));
+            ZoneId zone = ZoneId.systemDefault();
+            boolean alreadySaved = last.isPresent()
+                    && Objects.equals(last.get().riskScore(), riskScore)
+                    && LocalDate.ofInstant(last.get().createdAt(), zone).equals(LocalDate.now(zone));
+            if (!alreadySaved) {
+                auditLog.recordAuditRun(userId, riskScore);
+            }
+        } catch (SQLException e) {
+            // The user still gets the report; the trend chart just misses one point.
+        }
     }
 
     private void showResult(Optional<AuditReport> result) {

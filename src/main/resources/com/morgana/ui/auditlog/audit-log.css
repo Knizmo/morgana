@@ -1,0 +1,20 @@
+.audit-log .alert {
+    -fx-background-color: -color-danger-subtle;
+    -fx-border-color: -color-danger-emphasis;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-padding: 10;
+}
+
+.audit-log .chart { -fx-padding: 0; }
+.audit-log .chart-plot-background { -fx-background-color: transparent; }
+.audit-log .chart-vertical-grid-lines { -fx-stroke: transparent; }
+.audit-log .chart-horizontal-grid-lines { -fx-stroke: -color-border-muted; -fx-stroke-dash-array: null; }
+
+.audit-log .default-color0.chart-series-line { -fx-stroke: #338ced; -fx-stroke-width: 2; }
+.audit-log .default-color0.chart-line-symbol {
+    -fx-background-color: -color-bg-default, #338ced;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 6;
+    -fx-padding: 6;
+}
