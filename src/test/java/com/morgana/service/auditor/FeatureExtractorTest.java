@@ -79,6 +79,36 @@ class FeatureExtractorTest {
     }
 
     @Test
+    void longestSequenceFindsKeyboardAlphabetAndRepeatRuns() {
+        assertEquals(10, FeatureExtractor.longestSequence("qwertyuiop".toCharArray()));
+        assertEquals(5, FeatureExtractor.longestSequence("12345".toCharArray()));
+        assertEquals(5, FeatureExtractor.longestSequence("!@#$%".toCharArray())); // shifted 12345
+        assertEquals(6, FeatureExtractor.longestSequence("1q2w3e".toCharArray()));
+        assertEquals(4, FeatureExtractor.longestSequence("ABcd".toCharArray()));
+        assertEquals(4, FeatureExtractor.longestSequence("paaaa".toCharArray()));
+        assertEquals(1, FeatureExtractor.longestSequence("m9tQ".toCharArray()));
+        assertEquals(0, FeatureExtractor.longestSequence(new char[0]));
+    }
+
+    @Test
+    void ngramsFindHumanLookingTextMoreFamiliarThanRandomText() {
+        double human = extractor.extract("ladylynn".toCharArray()).ngramLog10();
+        double random = extractor.extract("xK9$mQ2v".toCharArray()).ngramLog10();
+
+        assertTrue(human + 4 < random, human + " should be far below " + random);
+    }
+
+    @Test
+    void ngramsAcceptCharactersOutsideTheTable() {
+        assertTrue(extractor.extract("p\u00e9\u4e2d\u6587".toCharArray()).ngramLog10() > 0);
+    }
+
+    @Test
+    void ngramTableOfTheWrongSizeIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new NgramModel(new byte[10]));
+    }
+
+    @Test
     void levenshteinKnownValues() {
         assertEquals(0, FeatureExtractor.levenshtein("same".toCharArray(), "same"));
         assertEquals(1, FeatureExtractor.levenshtein("cat".toCharArray(), "cut"));
@@ -143,6 +173,6 @@ class FeatureExtractorTest {
     void inconsistentFeaturesAreRejected() {
         // Class counts (1 + 0 + 0 + 0) do not add up to the length (5).
         assertThrows(IllegalArgumentException.class,
-                () -> new PasswordFeatures(5, 1, 0, 0, 0, 1, 0, 0.0, 0.0));
+                () -> new PasswordFeatures(5, 1, 0, 0, 0, 1, 0, 0.0, 0.0, 1, 0.0));
     }
 }

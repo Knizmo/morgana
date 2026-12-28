@@ -143,7 +143,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 
 | Rule | Why (what it stops) | Issue | Status |
 | --- | --- | --- | --- |
-| Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8 | ⏳ |
+| Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8, #58 | ✅ |
 | Load the model only from the classpath, verify its SHA-256, and deserialize with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) | A replaced model file running attacker code during Java deserialization | #11 | ✅ |
 | Backups: verify the GCM tag **before** parsing anything; no Java deserialization in the backup format | A crafted backup file attacking the importer | #19 | ✅ |
 | Publish SHA-256 checksums of the installers | Users running a modified installer | #22 | ⏳ |
