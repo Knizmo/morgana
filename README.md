@@ -16,6 +16,7 @@ Morgana combines industry-standard authenticated encryption with lightweight mac
 * **Smart Remediation Queue:** Ranks vulnerable accounts by predicted strength, reuse count, password age, and category sensitivity.
 * **Desktop Security Hygiene:** Clipboard auto-clear (20 s), inactivity auto-lock (2 min), and explicit `char[]` / `byte[]` key wiping.
 * **Security Health Dashboard:** An overall health score from 0 to 100, a chart of password strength, and a "Fix these first" list of weak, reused and old passwords.
+* **Import:** Brings passwords over from Bitwarden, Proton Pass, Chrome or Firefox exports, with a preview before anything is saved.
 * **Audit Log:** A history of vault access and changes that you can filter, a chart of the health score over time, and a warning about failed unlocks or tampering.
 
 ### Architecture

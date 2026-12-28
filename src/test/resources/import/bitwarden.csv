@@ -1,0 +1,4 @@
+folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
+Social,1,login,Forum,"line one
+line two",PIN: 99,0,https://forum.example,demo,"pass,with""quote",
+,,note,Door code,ring twice,,0,,,,

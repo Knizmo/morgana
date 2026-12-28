@@ -1,0 +1,28 @@
+{
+  "encrypted": false, "userId": "u", "version": "1.31.0",
+  "vaults": {
+    "vault1": {
+      "name": "Personal", "description": "",
+      "items": [
+        {
+          "itemId": "a", "state": 1, "aliasEmail": null, "createTime": 1700000000, "modifyTime": 1710000000,
+          "data": {
+            "metadata": {"name": "Shop", "note": "", "itemUuid": "x"},
+            "extraFields": [{"fieldName": "Customer", "type": "text", "data": {"content": "C-77"}}],
+            "type": "login",
+            "content": {"itemEmail": "demo@example.com", "itemUsername": "demo-shop", "password": "fake-shop-pass",
+                        "urls": ["https://shop.example/"], "totpUri": "", "passkeys": [{"keyId": "k"}]}
+          }
+        },
+        {
+          "itemId": "b", "state": 1, "aliasEmail": "alias.demo@example.com",
+          "data": {"metadata": {"name": "Newsletter", "note": ""}, "extraFields": [], "type": "alias", "content": {}}
+        },
+        {
+          "itemId": "c", "state": 2,
+          "data": {"metadata": {"name": "Deleted", "note": ""}, "type": "login", "content": {"password": "x"}}
+        }
+      ]
+    }
+  }
+}

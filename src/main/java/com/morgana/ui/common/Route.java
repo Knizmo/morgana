@@ -6,7 +6,8 @@ public enum Route {
     UNLOCK("Unlock", "/com/morgana/ui/auth/unlock.fxml"),
     VAULT("Vault", "/com/morgana/ui/vault/vault.fxml"),
     DASHBOARD("Security Health", "/com/morgana/ui/dashboard/dashboard.fxml"),
-    AUDIT_LOG("Audit Log", "/com/morgana/ui/auditlog/audit-log.fxml");
+    AUDIT_LOG("Audit Log", "/com/morgana/ui/auditlog/audit-log.fxml"),
+    IMPORT("Import", "/com/morgana/ui/importer/import.fxml");
 
     private final String title;
     private final String fxmlPath;
