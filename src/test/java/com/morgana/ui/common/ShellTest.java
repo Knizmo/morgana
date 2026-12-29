@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.morgana.dao.DatabaseConfig;
 import com.morgana.dao.MigrationRunner;
+import com.morgana.service.audit.AuditService;
 import com.morgana.service.crypto.Argon2Params;
 import com.morgana.service.session.VaultSessionManager;
 import java.awt.GraphicsEnvironment;
@@ -43,7 +44,8 @@ class ShellTest {
             session.createVault("user", "correct horse battery".toCharArray());
 
             FXMLLoader loader = new FXMLLoader(Route.class.getResource("shell.fxml"));
-            loader.setControllerFactory(type -> new ShellController(session));
+            loader.setControllerFactory(type -> new ShellController(
+                    session, new AuditService(database.dataSource())));
             Parent shell = onFxThread(loader::load);
             ShellController controller = loader.getController();
             Navigator navigator = controller.navigator();

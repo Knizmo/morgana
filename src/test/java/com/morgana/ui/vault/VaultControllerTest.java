@@ -12,6 +12,8 @@ import com.morgana.model.AuditEventType;
 import com.morgana.model.Category;
 import com.morgana.model.DecryptedEntry;
 import com.morgana.service.crypto.Argon2Params;
+import com.morgana.service.session.ClipboardAccess;
+import com.morgana.service.session.ClipboardService;
 import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.FxToolkit;
 import com.morgana.ui.common.Navigator;
@@ -20,6 +22,7 @@ import java.awt.GraphicsEnvironment;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Objects;
@@ -224,6 +227,57 @@ class VaultControllerTest {
     }
 
     @Test
+    void copyActionsSetTheClipboardShowACountdownAndClearOnLock(@TempDir Path temp) throws Exception {
+        try (DatabaseConfig database = DatabaseConfig.forFile(temp.resolve("copy-ui.db"))) {
+            new MigrationRunner(database.dataSource()).migrate();
+            VaultSessionManager session = new VaultSessionManager(database.dataSource(),
+                    TEST_PARAMS);
+            session.createVault("alice", "master-password".toCharArray());
+            DecryptedEntry entry = session.createEntry("Bank of Example", "alice",
+                    "s3cret-pw".toCharArray(), null, Category.LOGIN);
+            long ownerId = session.vaultUser().orElseThrow().userId();
+            AuditLogDao auditDao = new AuditLogDao(database.dataSource());
+            FakeClipboard fakeClipboard = new FakeClipboard();
+            ClipboardService clipboard = new ClipboardService(session, fakeClipboard,
+                    Clock.systemUTC(), Duration.ofSeconds(20));
+            Screen screen = loadScreen(session, clipboard);
+
+            waitUntil(() -> onFxBool(() -> screen.table.getItems().size() == 1),
+                    Duration.ofSeconds(15));
+            onFxThread(() -> {
+                selectByName(screen, "Bank of Example");
+                return null;
+            });
+            assertFalse(onFxThread(screen.copyPasswordButton::isDisable));
+
+            onFxThread(() -> {
+                screen.copyPasswordButton.fire();
+                return null;
+            });
+            assertEquals("s3cret-pw", fakeClipboard.text);
+            assertTrue(onFxThread(screen.toastLabel::getText).contains("Password copied"));
+            assertTrue(onFxThread(screen.toastLabel::getText).contains("20 s"));
+            waitUntil(() -> hasAuditEvent(auditDao, ownerId, AuditEventType.COPY_PASSWORD,
+                    entry.entryId()), Duration.ofSeconds(10));
+
+            onFxThread(() -> {
+                screen.copyUsernameButton.fire();
+                return null;
+            });
+            assertEquals("alice", fakeClipboard.text);
+            assertTrue(onFxThread(screen.toastLabel::getText).contains("Username copied"));
+
+            session.lock();
+            waitUntil(() -> onFxBool(() -> fakeClipboard.text == null
+                    && screen.table.getItems().isEmpty()
+                    && screen.toastLabel.getText().isEmpty()), Duration.ofSeconds(10));
+            assertFalse(session.isUnlocked());
+            clipboard.close();
+            session.close();
+        }
+    }
+
+    @Test
     void leavingTheScreenRemovesTheLockListener(@TempDir Path temp) throws Exception {
         try (DatabaseConfig database = DatabaseConfig.forFile(temp.resolve("detach-ui.db"))) {
             new MigrationRunner(database.dataSource()).migrate();
@@ -339,13 +393,38 @@ class VaultControllerTest {
     }
 
     private static Screen loadScreen(VaultSessionManager session) throws Exception {
+        return loadScreen(session, null);
+    }
+
+    private static Screen loadScreen(VaultSessionManager session, ClipboardService clipboard)
+            throws Exception {
         return onFxThread(() -> {
             FXMLLoader loader = new FXMLLoader(VaultController.class.getResource("vault.fxml"));
             Navigator navigator = new Navigator(new StackPane(), session);
-            loader.setControllerFactory(type -> new VaultController(session, navigator));
+            loader.setControllerFactory(type -> clipboard == null
+                    ? new VaultController(session, navigator)
+                    : new VaultController(session, navigator, clipboard));
             loader.load();
             return new Screen(loader.getNamespace(), navigator);
         });
+    }
+
+    /** In-memory clipboard for tests; clearIfEquals only clears our own value. */
+    private static final class FakeClipboard implements ClipboardAccess {
+
+        private String text;
+
+        @Override
+        public void setText(String value) {
+            text = value;
+        }
+
+        @Override
+        public void clearIfEquals(String expected) {
+            if (expected != null && expected.equals(text)) {
+                text = null;
+            }
+        }
     }
 
     private static void waitUntil(BooleanSupplier condition, Duration timeout) throws Exception {
@@ -380,6 +459,9 @@ class VaultControllerTest {
         private final Label detailPassword;
         private final CheckBox revealToggle;
         private final Button editButton;
+        private final Button copyUsernameButton;
+        private final Button copyPasswordButton;
+        private final Label toastLabel;
 
         @SuppressWarnings("unchecked")
         private Screen(java.util.Map<String, Object> ns, Navigator navigator) {
@@ -393,6 +475,9 @@ class VaultControllerTest {
             detailPassword = (Label) ns.get("detailPassword");
             revealToggle = (CheckBox) ns.get("revealToggle");
             editButton = (Button) ns.get("editButton");
+            copyUsernameButton = (Button) ns.get("copyUsernameButton");
+            copyPasswordButton = (Button) ns.get("copyPasswordButton");
+            toastLabel = (Label) ns.get("toastLabel");
             Object ignored = ns.get("serviceColumn");
             assertTrue(ignored instanceof TableColumn);
         }
