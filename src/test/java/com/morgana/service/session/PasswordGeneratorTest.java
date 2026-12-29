@@ -102,7 +102,8 @@ class PasswordGeneratorTest {
         for (String part : parts) {
             assertTrue(part.matches("[a-z]{3,10}"), "unexpected word: " + part);
         }
-        assertTrue(generator.generatePassphrase(5, '.').length > 5);
+        assertTrue(generator.generatePassphrase(6, '.').length > 6);
+        assertThrows(IllegalArgumentException.class, () -> generator.generatePassphrase(5));
         assertTrue(new String(generator.generatePassphrase()).split("-", -1).length
                 == PasswordGenerator.DEFAULT_PASSPHRASE_WORDS);
         assertTrue(PasswordGenerator.wordCount() >= 256);

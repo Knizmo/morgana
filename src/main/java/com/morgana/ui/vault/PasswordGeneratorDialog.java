@@ -60,7 +60,7 @@ final class PasswordGeneratorDialog {
 
         VBox passwordBox = new VBox(8,
                 new Label("Length"), length, lowercase, uppercase, digits, symbols);
-        Spinner<Integer> words = new Spinner<>(4, 16,
+        Spinner<Integer> words = new Spinner<>(PasswordGenerator.MIN_PASSPHRASE_WORDS, 16,
                 PasswordGenerator.DEFAULT_PASSPHRASE_WORDS);
         VBox passphraseBox = new VBox(8,
                 new Label("Words"), words, new Label("Words are joined with '-'."));

@@ -19,6 +19,7 @@ public final class PasswordGenerator {
     public static final int MIN_LENGTH = 8;
     public static final int MAX_LENGTH = 128;
     public static final int DEFAULT_LENGTH = 20;
+    public static final int MIN_PASSPHRASE_WORDS = 6;
     public static final int DEFAULT_PASSPHRASE_WORDS = 8;
     public static final char DEFAULT_PASSPHRASE_SEPARATOR = '-';
 
@@ -180,11 +181,13 @@ public final class PasswordGenerator {
     /**
      * Generates a passphrase of {@code wordCount} random words from the built-in word list.
      *
-     * @throws IllegalArgumentException if {@code wordCount} is less than 1
+     * @throws IllegalArgumentException if {@code wordCount} is less than
+     *     {@value #MIN_PASSPHRASE_WORDS}
      */
     public char[] generatePassphrase(int wordCount, char separator) {
-        if (wordCount < 1) {
-            throw new IllegalArgumentException("wordCount must be at least 1");
+        if (wordCount < MIN_PASSPHRASE_WORDS) {
+            throw new IllegalArgumentException(
+                    "wordCount must be at least " + MIN_PASSPHRASE_WORDS);
         }
         String[] chosen = new String[wordCount];
         int totalLength = wordCount - 1; // separators
