@@ -417,6 +417,12 @@ class VaultControllerTest {
             int rowIndex = row == null ? 0 : row;
             if (node instanceof PasswordField field) {
                 password = field;
+            } else if (node instanceof HBox hbox) {
+                for (Node child : hbox.getChildren()) {
+                    if (child instanceof PasswordField field) {
+                        password = field;
+                    }
+                }
             } else if (node instanceof TextField field) {
                 if (rowIndex == 0) {
                     service = field;

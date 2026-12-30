@@ -3,6 +3,7 @@ package com.morgana.ui.vault;
 import com.morgana.model.Category;
 import com.morgana.model.DecryptedEntry;
 import com.morgana.service.session.ClipboardService;
+import com.morgana.service.session.PasswordGenerator;
 import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.BackgroundTasks;
 import com.morgana.ui.common.Navigator;
@@ -10,6 +11,7 @@ import com.morgana.ui.common.Route;
 import java.sql.SQLException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +48,7 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
@@ -73,6 +76,7 @@ public final class VaultController {
     private final VaultSessionManager session;
     private final Navigator navigator;
     private final ClipboardService clipboard;
+    private final PasswordGenerator passwordGenerator = new PasswordGenerator();
 
     @FXML private TextField searchField;
     @FXML private HBox categoryBar;
@@ -108,8 +112,7 @@ public final class VaultController {
     private Category selectedFilter;
     private Runnable lockListener;
     private ChangeListener<Route> routeListener;
-    private Dialog<?> activeDialog;
-    private Runnable activeDialogCleanup;
+    private final List<OpenDialog> openDialogs = new ArrayList<>();
     private boolean detached;
     private int loadSequence;
     private boolean busy;
@@ -394,17 +397,13 @@ public final class VaultController {
         if (rootWindowAvailable()) {
             confirm.initOwner(rootSceneWindow());
         }
-        activeDialog = confirm;
-        activeDialogCleanup = () -> { };
+        registerDialog(confirm, () -> { });
         try {
             if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
                 return;
             }
         } finally {
-            if (activeDialog == confirm) {
-                activeDialog = null;
-                activeDialogCleanup = null;
-            }
+            unregisterDialog(confirm);
         }
         long entryId = selected.entryId();
         clearStatus();
@@ -494,6 +493,10 @@ public final class VaultController {
         if (initial != null) {
             password.setText(new String(initial.password()));
         }
+        Button generate = new Button("Generate");
+        generate.setOnAction(event -> openGeneratorDialog(password));
+        HBox passwordRow = new HBox(8, password, generate);
+        HBox.setHgrow(password, Priority.ALWAYS);
         TextArea notes = new TextArea(initial == null || initial.notes() == null
                 ? "" : new String(initial.notes()));
         notes.setPromptText("Notes");
@@ -511,7 +514,7 @@ public final class VaultController {
         grid.add(new Label("Username"), 0, 1);
         grid.add(username, 1, 1);
         grid.add(new Label("Password"), 0, 2);
-        grid.add(password, 1, 2);
+        grid.add(passwordRow, 1, 2);
         grid.add(new Label("Notes"), 0, 3);
         grid.add(notes, 1, 3);
         grid.add(new Label("Category"), 0, 4);
@@ -540,16 +543,31 @@ public final class VaultController {
             password.clear();
             notes.clear();
         };
-        activeDialog = dialog;
-        activeDialogCleanup = cleanup;
+        registerDialog(dialog, cleanup);
         try {
             return dialog.showAndWait();
         } finally {
             cleanup.run();
-            if (activeDialog == dialog) {
-                activeDialog = null;
-                activeDialogCleanup = null;
-            }
+            unregisterDialog(dialog);
+        }
+    }
+
+    private void openGeneratorDialog(PasswordField passwordField) {
+        Dialog<char[]> generatorDialog = PasswordGeneratorDialog.create(passwordGenerator);
+        if (rootWindowAvailable()) {
+            generatorDialog.initOwner(rootSceneWindow());
+        }
+        registerDialog(generatorDialog, () -> { });
+        try {
+            generatorDialog.showAndWait().ifPresent(chars -> {
+                try {
+                    passwordField.setText(new String(chars));
+                } finally {
+                    wipe(chars);
+                }
+            });
+        } finally {
+            unregisterDialog(generatorDialog);
         }
     }
 
@@ -571,7 +589,7 @@ public final class VaultController {
     // --- Helpers ---------------------------------------------------------------------------
 
     private void clearSensitiveState() {
-        closeActiveDialog();
+        closeActiveDialogs();
         entriesTable.getSelectionModel().clearSelection();
         allEntries.clear();
         showDetail(null);
@@ -584,17 +602,27 @@ public final class VaultController {
         searchField.clear();
     }
 
-    private void closeActiveDialog() {
-        Dialog<?> dialog = activeDialog;
-        Runnable cleanup = activeDialogCleanup;
-        activeDialog = null;
-        activeDialogCleanup = null;
-        if (cleanup != null) {
-            cleanup.run();
+    private void registerDialog(Dialog<?> dialog, Runnable cleanup) {
+        openDialogs.add(new OpenDialog(dialog, cleanup));
+    }
+
+    private void unregisterDialog(Dialog<?> dialog) {
+        openDialogs.removeIf(open -> open.dialog() == dialog);
+    }
+
+    private void closeActiveDialogs() {
+        List<OpenDialog> open = new ArrayList<>(openDialogs);
+        openDialogs.clear();
+        for (OpenDialog entry : open) {
+            try {
+                entry.cleanup().run();
+            } catch (RuntimeException ignored) {
+                // keep closing the other dialogs
+            }
         }
-        if (dialog != null) {
-            dialog.setResult(null);
-            dialog.close();
+        for (OpenDialog entry : open) {
+            entry.dialog().setResult(null);
+            entry.dialog().close();
         }
     }
 
@@ -675,6 +703,9 @@ public final class VaultController {
 
     private record LoadResult(int token, List<DecryptedEntry> entries,
             Map<Category, Long> counts) {
+    }
+
+    private record OpenDialog(Dialog<?> dialog, Runnable cleanup) {
     }
 
     private record EntryInput(String serviceName, String username, char[] password, char[] notes,
