@@ -78,25 +78,28 @@ What reaches disk is therefore *useless to an attacker who does not already poss
   - *Mitigation:* automatic clipboard auto-clear after 20 s; explicit "clear clipboard" action; copy events audited.
 - **Clipboard snooping within the 20 s window:** accepted residual risk — the OS clipboard is inherently shared and outside Morgana's trust boundary (§4).
 
-### 3.4 Windows clipboard history and cloud clipboard — spike result (issue #15)
+### 3.4 Windows clipboard history and cloud clipboard (issue #15)
 
 Windows keeps clipboard history (Win+V) and optional cloud clipboard sync, and clipboard monitors
 can observe copied text. To opt a copied value out of those, a Windows application sets the
 registered clipboard formats `ExcludeClipboardContentFromMonitorProcessing`,
-`CanIncludeInClipboardHistory` and `CanUploadToCloudClipboard` alongside the text.
+`CanIncludeInClipboardHistory` and `CanUploadToCloudClipboard` alongside the text; the latter two
+carry a zero DWORD.
 
-**Spike result:** JavaFX's `Clipboard` / `ClipboardContent` API only supports standard content types
-(plain text, HTML, RTF, URLs, images, files and custom MIME `DataFormat`s). It exposes no way to
-register or set arbitrary native Windows clipboard formats. Setting them would require a native
-Win32 clipboard call (`RegisterClipboardFormat` + `OpenClipboard`/`SetClipboardData`, for example
-through JNA/JNI), adding a native dependency owned by the build/package issue (#22).
+**Result of the spike:** `DataFormat` accepts arbitrary identifier strings (custom formats are valid
+in `ClipboardContent` with a `ByteBuffer` payload), and OpenJFX's Windows clipboard implementation
+passes those names to `RegisterClipboardFormat` — so no native JNA/JNI call is needed.
+`SystemClipboardAccess.setText` now puts the three Windows formats with a zero DWORD on the
+clipboard next to the plain text. This was confirmed by a clipboard round-trip test (all three
+custom `DataFormat`s appear in `getContentTypes`) and by reading the OpenJFX
+`WinSystemClipboard`/`GlassClipboard.cpp` implementation; Win+V / cloud-sync behaviour on real
+Windows still needs a manual check.
 
-**Decision for #15:** no native integration. Mitigation is the 20-second auto-clear (only when the
-clipboard still holds Morgana's value), immediate clearing on vault lock and on exit, and a
-countdown toast in the Vault Manager. **Residual risk (accepted):** on Windows with clipboard
-history or cloud clipboard sync enabled, a copied secret can remain in that history/sync even after
-the system clipboard is cleared, and any clipboard monitor can read it during the 20-second window.
-The native formats can be added in a follow-up packaging change.
+**Remaining risk:** clipboard monitors can still read a copied value during the 20-second window
+(or before a lock/exit clear); the marker formats are advisory and only honoured by Windows
+components that support them. The 20-second auto-clear (only when the clipboard still holds
+Morgana's value), immediate clear on lock/exit, and the countdown toast remain the primary
+mitigations.
 
 ## 4. Trust Boundaries
 
@@ -165,3 +168,35 @@ The following are explicitly **outside** Morgana's application-level threat mode
 7. **Attacks on the AI training pipeline** (dev-time only, not shipped) — training data and models are outside the runtime threat model.
 
 **Assumption of trust:** the user's machine is not hostile while the vault is unlocked; the auto-lock timeout exists to shrink, not eliminate, this window.
+
+## 6. Residual Risks Found by the Security Hardening Suite (#21)
+
+`src/test/java/com/morgana/security/` proves the properties above end to end against the real
+SQLite file, the crypto/session services, timers, backups and the OWASP Top 10:2025 misuse cases.
+Writing those tests confirmed several accepted residual risks that are worth recording:
+
+- **A tampered `encrypted_dek` (or its IV/salt) looks like a wrong master password.** GCM tag
+  verification cannot distinguish a modified wrapped DEK from a wrong password, so unlock reports
+  `AuthenticationFailedException` / `UNLOCK_FAILED` rather than `TAMPER_DETECTED`; the vault still
+  stays locked and no plaintext is returned. Malformed `argon2_params` (outside bounds) is rejected
+  before derivation with `TAMPER_DETECTED`. An attacker with write access to the file can cause a
+  lockout, but cannot obtain plaintext or bypass Argon2id.
+- **Plaintext columns remain unauthenticated** (`category`, timestamps, `argon2_params`, all
+  `audit_logs`). Changing `category` to another valid enum value or editing timestamps/log rows is
+  not detectable; an unknown category is rejected as a checked data-integrity error. This remains
+  the documented trade-off of Decision 4.
+- **The n-gram scoring table (`resources/models/ngrams.bin`) is size-checked but not SHA-256
+  pinned** (unlike `auditor.model`, which is hash-verified before deserialization). It is plain
+  bytes and cannot execute code, and the audit result is advisory; a replaced table could only
+  skew strength advising. `auditor.model` hash pinning is verified by the suite.
+- **Memory wiping covers buffers Morgana owns** (`DEK`, cached `char[]` passwords/notes, temporary
+  crypto buffers); immutable `String`s required by JavaFX controls/clipboard APIs and caller-owned
+  arrays cannot be zeroed by the service. The UI clears password fields immediately and caller
+  arrays remain the caller's responsibility.
+- **Auto-lock cannot interrupt a session method that is holding the session monitor** (for example
+  a long backup snapshot); those operations are short-lived and the lock runs immediately after
+  they release it. The timer survives a throwing tick and fails closed (locks), covered by tests.
+- **Clipboard clearing only acts while the clipboard still holds Morgana's copied value**; if
+  another application replaced it, it is left alone. Clipboard monitors can read a value during the
+  20-second window; Windows clipboard-history marker formats are advisory and only honoured by
+  components that support them (see §3.4).

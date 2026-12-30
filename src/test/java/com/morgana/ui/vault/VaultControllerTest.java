@@ -278,6 +278,75 @@ class VaultControllerTest {
     }
 
     @Test
+    void copyButtonsAreDisabledWhenThereIsNothingToCopy(@TempDir Path temp) throws Exception {
+        try (DatabaseConfig database = DatabaseConfig.forFile(temp.resolve("empty-copy-ui.db"))) {
+            new MigrationRunner(database.dataSource()).migrate();
+            VaultSessionManager session = new VaultSessionManager(database.dataSource(),
+                    TEST_PARAMS);
+            session.createVault("alice", "master-password".toCharArray());
+            session.createEntry("Note only", "", new char[0], "body".toCharArray(),
+                    Category.NOTE);
+            Screen screen = loadScreen(session);
+
+            waitUntil(() -> onFxBool(() -> screen.table.getItems().size() == 1),
+                    Duration.ofSeconds(15));
+            onFxThread(() -> {
+                selectByName(screen, "Note only");
+                return null;
+            });
+
+            assertTrue(onFxThread(screen.copyUsernameButton::isDisable),
+                    "no username to copy");
+            assertTrue(onFxThread(screen.copyPasswordButton::isDisable),
+                    "no password to copy");
+            assertFalse(onFxThread(screen.editButton::isDisable));
+            session.close();
+        }
+    }
+
+    @Test
+    void failedCopyAuditShowsAStatusMessage(@TempDir Path temp) throws Exception {
+        try (DatabaseConfig database = DatabaseConfig.forFile(temp.resolve("copy-audit-ui.db"))) {
+            new MigrationRunner(database.dataSource()).migrate();
+            VaultSessionManager session = new VaultSessionManager(database.dataSource(),
+                    TEST_PARAMS);
+            session.createVault("alice", "master-password".toCharArray());
+            session.createEntry("Bank of Example", "alice", "s3cret-pw".toCharArray(), null,
+                    Category.LOGIN);
+            try (java.sql.Connection connection = database.dataSource().getConnection();
+                    java.sql.Statement statement = connection.createStatement()) {
+                statement.execute("""
+                        CREATE TRIGGER fail_copy_audit BEFORE INSERT ON audit_logs
+                        WHEN NEW.event_type = 'COPY_PASSWORD'
+                        BEGIN SELECT RAISE(ABORT, 'forced failure'); END
+                        """);
+            }
+            FakeClipboard fakeClipboard = new FakeClipboard();
+            ClipboardService clipboard = new ClipboardService(session, fakeClipboard,
+                    Clock.systemUTC(), Duration.ofSeconds(20));
+            Screen screen = loadScreen(session, clipboard);
+            waitUntil(() -> onFxBool(() -> screen.table.getItems().size() == 1),
+                    Duration.ofSeconds(15));
+            onFxThread(() -> {
+                selectByName(screen, "Bank of Example");
+                return null;
+            });
+
+            onFxThread(() -> {
+                screen.copyPasswordButton.fire();
+                return null;
+            });
+
+            assertEquals("s3cret-pw", fakeClipboard.text,
+                    "the copy must still work when audit logging fails");
+            waitUntil(() -> onFxBool(() -> screen.statusLabel.getText()
+                    .contains("audit log could not record it")), Duration.ofSeconds(10));
+            clipboard.close();
+            session.close();
+        }
+    }
+
+    @Test
     void leavingTheScreenRemovesTheLockListener(@TempDir Path temp) throws Exception {
         try (DatabaseConfig database = DatabaseConfig.forFile(temp.resolve("detach-ui.db"))) {
             new MigrationRunner(database.dataSource()).migrate();
@@ -348,6 +417,12 @@ class VaultControllerTest {
             int rowIndex = row == null ? 0 : row;
             if (node instanceof PasswordField field) {
                 password = field;
+            } else if (node instanceof HBox hbox) {
+                for (Node child : hbox.getChildren()) {
+                    if (child instanceof PasswordField field) {
+                        password = field;
+                    }
+                }
             } else if (node instanceof TextField field) {
                 if (rowIndex == 0) {
                     service = field;
@@ -456,6 +531,7 @@ class VaultControllerTest {
         private final Button copyUsernameButton;
         private final Button copyPasswordButton;
         private final Label toastLabel;
+        private final Label statusLabel;
 
         @SuppressWarnings("unchecked")
         private Screen(java.util.Map<String, Object> ns, Navigator navigator) {
@@ -472,6 +548,7 @@ class VaultControllerTest {
             copyUsernameButton = (Button) ns.get("copyUsernameButton");
             copyPasswordButton = (Button) ns.get("copyPasswordButton");
             toastLabel = (Label) ns.get("toastLabel");
+            statusLabel = (Label) ns.get("statusLabel");
             Object ignored = ns.get("serviceColumn");
             assertTrue(ignored instanceof TableColumn);
         }
