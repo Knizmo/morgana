@@ -17,6 +17,7 @@ public final class FxToolkit {
         } catch (IllegalStateException alreadyStarted) {
             // Another test class in this JVM started it.
         }
+        Platform.setImplicitExit(false); // closing a test's last window must not stop JavaFX
     }
 
     /** Runs {@code action} on the JavaFX thread and returns its result. */

@@ -9,6 +9,7 @@ import com.morgana.service.session.VaultSessionManager;
 import com.morgana.ui.common.CrashHandler;
 import com.morgana.ui.common.Route;
 import com.morgana.ui.common.ShellController;
+import com.morgana.ui.common.UserActivity;
 import java.io.IOException;
 import java.sql.SQLException;
 import javafx.application.Application;
@@ -16,7 +17,6 @@ import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.input.InputEvent;
 import javafx.stage.Stage;
 
 /** JavaFX entry point: applies the theme and opens the main window. */
@@ -55,7 +55,7 @@ public class MorganaApp extends Application {
         controller.navigator().show(Route.UNLOCK);
 
         Scene scene = new Scene(shell, 1000, 650);
-        scene.addEventFilter(InputEvent.ANY, event -> autoLock.recordActivity());
+        UserActivity.onEveryInput(autoLock::recordActivity);
 
         stage.setTitle("Morgana");
         stage.setMinWidth(800);

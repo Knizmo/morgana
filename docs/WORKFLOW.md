@@ -111,7 +111,7 @@ Supply-chain rules (OWASP Top 10:2025 A03):
 | [#19](https://github.com/Knizmo/morgana/issues/19) | [W4-03] Encrypted backup export and import | `feat/encrypted-backup` | Yushi5058 | Week 4 | #4, #5, #18 |
 | [#20](https://github.com/Knizmo/morgana/issues/20) | [W4-04] Audit log viewer | `feat/ui-audit-log-viewer` | Knizmo | Week 4 | #12, #18, #33 |
 | [#21](https://github.com/Knizmo/morgana/issues/21) | [W4-05] Security hardening test suite | `chore/security-test-suite` | Yushi5058 | Week 4 | #10, #15, #19, #37 |
-| [#22](https://github.com/Knizmo/morgana/issues/22) | [W4-06] Package Morgana with jlink / jpackage | `chore/jpackage-bundle` | Knizmo | Week 4 | #16, #17, #20, #21, #35 |
+| [#22](https://github.com/Knizmo/morgana/issues/22) | [W4-06] Package Morgana with jlink / jpackage | `chore/jpackage-bundle` | Knizmo | Week 4 | #16, #17, #20, #21, #35, #69 |
 | [#24](https://github.com/Knizmo/morgana/issues/24) | [W1-06] Project folder structure scaffold | `chore/folder-structure` | Knizmo | Week 1 | — (added later; merge before Week 1 code branches) |
 | [#31](https://github.com/Knizmo/morgana/issues/31) | [W2-07] Save entries in one transaction with their ID known first | `fix/entry-insert-transaction` | Yushi5058 | Week 2 | — (blocks #9, #36) |
 | [#32](https://github.com/Knizmo/morgana/issues/32) | [W2-08] Crypto contract: required field label, AAD prefix, stored Argon2 params, exact wrap length | `fix/crypto-aad-contract` | Yushi5058 | Week 2 | — (blocks #9) |
@@ -122,6 +122,7 @@ Supply-chain rules (OWASP Top 10:2025 A03):
 | [#37](https://github.com/Knizmo/morgana/issues/37) | [W3-07] OWASP Top 10:2025 mapping and shared docs update | `docs/owasp-top10-mapping` | Knizmo | Week 3 | — (blocks #21) |
 | [#38](https://github.com/Knizmo/morgana/issues/38) | [W4-07] Import from Bitwarden, Proton Pass, Chrome and Firefox | `feat/password-manager-import` | Knizmo | Week 4 | #9, #12, #18 |
 | [#58](https://github.com/Knizmo/morgana/issues/58) | [W4-08] Improve the AI auditor model accuracy beyond 70% | `feat/model-accuracy` | Knizmo | Week 4 | #6, #7, #8, #11 |
+| [#69](https://github.com/Knizmo/morgana/issues/69) | [W4-09] Settings screen: encrypted backup and master password change | `feat/ui-settings` | Knizmo | Week 4 | #4, #9, #13, #19, #20 |
 | [#45](https://github.com/Knizmo/morgana/issues/45) | [W2-12] Dependabot AtlantaFX pin, wrapper line endings (.gitattributes), version-neutral README | `chore/dependabot-line-endings` | Knizmo | Week 2 | — (blocks #12, Dependabot #43) |
 
 Milestones:
