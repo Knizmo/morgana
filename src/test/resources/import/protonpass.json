@@ -21,6 +21,14 @@
         {
           "itemId": "c", "state": 2,
           "data": {"metadata": {"name": "Deleted", "note": ""}, "type": "login", "content": {"password": "x"}}
+        },
+        {
+          "itemId": "d", "state": 1,
+          "data": {
+            "metadata": {"name": "Cinema", "note": ""}, "extraFields": [], "type": "login",
+            "content": {"itemEmail": "demo@example.com", "itemUsername": "", "password": "fake-cinema-pass",
+                        "autofillUrls": [{"url": "https://cinema.example/", "mode": 1}], "totpUri": "", "passkeys": []}
+          }
         }
       ]
     }

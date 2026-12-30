@@ -58,10 +58,12 @@ class ExportParserTest {
         ParsedExport export = sample("protonpass.json");
 
         assertEquals(ImportFormat.PROTON_PASS_JSON, export.format());
-        assertEquals(2, export.entries().size());
+        assertEquals(3, export.entries().size());
         check(export, 0, "Shop", "demo-shop", "fake-shop-pass", Category.LOGIN,
                 "Email: demo@example.com\nWebsite: https://shop.example/\nCustomer: C-77");
         check(export, 1, "Newsletter", "alias.demo@example.com", "", Category.LOGIN, null);
+        check(export, 2, "Cinema", "demo@example.com", "fake-cinema-pass", Category.LOGIN,
+                "Website: https://cinema.example/");
         assertEquals(List.of(new Problem("Item 1", "its passkey (the rest was read)"),
                 new Problem("Item 3", "in the Proton Pass trash")), export.problems());
     }
@@ -95,6 +97,9 @@ class ExportParserTest {
         assertEquals(ImportFormat.FIREFOX_CSV, export.format());
         check(export, 0, "news.example", "demo", "fake-news-pass", Category.LOGIN,
                 "Website: https://news.example:8443");
+        assertEquals(1, export.entries().size());
+        assertEquals(List.of(new Problem("Line 3", "Firefox's own sync key, not a password")),
+                export.problems());
         assertEquals(Instant.ofEpochSecond(1_650_000_000), export.entries().get(0).passwordChangedAt());
     }
 

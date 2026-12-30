@@ -11,6 +11,9 @@ import java.util.Set;
 /** Turns the CSV exports of the four supported apps into entries. Columns are found by name. */
 final class CsvExports {
 
+    /** Firefox exports the keys of its Sync account as if they were a login. */
+    private static final String FIREFOX_SYNC = "chrome://FirefoxAccounts";
+
     /** One row, read through the column names of the first row. */
     private record Cells(Map<String, Integer> columns, CsvReader.Row row) {
 
@@ -97,9 +100,15 @@ final class CsvExports {
                         cells.secret("password"), notes.take(), category,
                         Dates.epoch(cells.text("modifytime")));
             }
-            case FIREFOX_CSV -> result.add(where, "", cells.text("url"), cells.text("username"),
-                    cells.secret("password"), notes(cells, "note", "url", "totp").take(),
-                    Category.LOGIN, Dates.epoch(cells.text("timepasswordchanged")));
+            case FIREFOX_CSV -> {
+                if (cells.text("url").strip().equalsIgnoreCase(FIREFOX_SYNC)) {
+                    result.problem(where, "Firefox's own sync key, not a password");
+                    return;
+                }
+                result.add(where, "", cells.text("url"), cells.text("username"),
+                        cells.secret("password"), notes(cells, "note", "url", "totp").take(),
+                        Category.LOGIN, Dates.epoch(cells.text("timepasswordchanged")));
+            }
             default -> result.add(where, cells.text("name"), cells.text("url"),
                     cells.text("username"), cells.secret("password"),
                     notes(cells, "note", "url", "totp").take(), Category.LOGIN, (Instant) null);

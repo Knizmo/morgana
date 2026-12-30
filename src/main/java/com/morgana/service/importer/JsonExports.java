@@ -136,11 +136,12 @@ final class JsonExports {
                     username = text(content, "username"); // exports made before mid-2024
                 }
                 password = chars(content, "password").clone();
-                for (Object url : list(content, "urls")) {
-                    if (url instanceof char[] chars) {
-                        website = website.isEmpty() ? new String(chars) : website;
-                        notes.appendLine("Website", chars);
-                    }
+                // Newer exports list {url, mode} objects in autofillUrls and may leave out urls.
+                List<?> urls = list(content, "autofillUrls");
+                for (Object url : urls.isEmpty() ? list(content, "urls") : urls) {
+                    char[] address = url instanceof char[] plain ? plain : chars(url, "url");
+                    website = website.isEmpty() ? new String(address) : website;
+                    notes.appendLine("Website", address);
                 }
                 notes.appendLine("One-time code secret", chars(content, "totpUri"));
                 if (!list(content, "passkeys").isEmpty()) {
