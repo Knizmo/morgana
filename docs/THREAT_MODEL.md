@@ -168,3 +168,35 @@ The following are explicitly **outside** Morgana's application-level threat mode
 7. **Attacks on the AI training pipeline** (dev-time only, not shipped) — training data and models are outside the runtime threat model.
 
 **Assumption of trust:** the user's machine is not hostile while the vault is unlocked; the auto-lock timeout exists to shrink, not eliminate, this window.
+
+## 6. Residual Risks Found by the Security Hardening Suite (#21)
+
+`src/test/java/com/morgana/security/` proves the properties above end to end against the real
+SQLite file, the crypto/session services, timers, backups and the OWASP Top 10:2025 misuse cases.
+Writing those tests confirmed several accepted residual risks that are worth recording:
+
+- **A tampered `encrypted_dek` (or its IV/salt) looks like a wrong master password.** GCM tag
+  verification cannot distinguish a modified wrapped DEK from a wrong password, so unlock reports
+  `AuthenticationFailedException` / `UNLOCK_FAILED` rather than `TAMPER_DETECTED`; the vault still
+  stays locked and no plaintext is returned. Malformed `argon2_params` (outside bounds) is rejected
+  before derivation with `TAMPER_DETECTED`. An attacker with write access to the file can cause a
+  lockout, but cannot obtain plaintext or bypass Argon2id.
+- **Plaintext columns remain unauthenticated** (`category`, timestamps, `argon2_params`, all
+  `audit_logs`). Changing `category` to another valid enum value or editing timestamps/log rows is
+  not detectable; an unknown category is rejected as a checked data-integrity error. This remains
+  the documented trade-off of Decision 4.
+- **The n-gram scoring table (`resources/models/ngrams.bin`) is size-checked but not SHA-256
+  pinned** (unlike `auditor.model`, which is hash-verified before deserialization). It is plain
+  bytes and cannot execute code, and the audit result is advisory; a replaced table could only
+  skew strength advising. `auditor.model` hash pinning is verified by the suite.
+- **Memory wiping covers buffers Morgana owns** (`DEK`, cached `char[]` passwords/notes, temporary
+  crypto buffers); immutable `String`s required by JavaFX controls/clipboard APIs and caller-owned
+  arrays cannot be zeroed by the service. The UI clears password fields immediately and caller
+  arrays remain the caller's responsibility.
+- **Auto-lock cannot interrupt a session method that is holding the session monitor** (for example
+  a long backup snapshot); those operations are short-lived and the lock runs immediately after
+  they release it. The timer survives a throwing tick and fails closed (locks), covered by tests.
+- **Clipboard clearing only acts while the clipboard still holds Morgana's copied value**; if
+  another application replaced it, it is left alone. Clipboard monitors can read a value during the
+  20-second window; Windows clipboard-history marker formats are advisory and only honoured by
+  components that support them (see §3.4).
