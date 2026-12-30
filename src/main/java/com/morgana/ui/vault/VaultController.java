@@ -326,6 +326,12 @@ public final class VaultController {
         if (entry == null) {
             return;
         }
+        if (password && entry.password().length == 0) {
+            return;
+        }
+        if (!password && entry.username().isEmpty()) {
+            return;
+        }
         clearStatus();
         try {
             if (password) {
@@ -335,7 +341,11 @@ public final class VaultController {
                 BackgroundTasks.run(() -> {
                     session.recordSecretCopy(entryId);
                     return null;
-                }, ignored -> { }, error -> { });
+                }, ignored -> { }, error -> {
+                    if (!detached && session.isUnlocked()) {
+                        showStatus("Copied, but the audit log could not record it.");
+                    }
+                });
             } else {
                 clipboard.copyText(entry.username());
                 startToast("Username");
@@ -628,11 +638,12 @@ public final class VaultController {
     }
 
     private void updateActionButtons() {
-        boolean hasSelection = entriesTable.getSelectionModel().getSelectedItem() != null;
+        DecryptedEntry selected = entriesTable.getSelectionModel().getSelectedItem();
+        boolean hasSelection = selected != null;
         editButton.setDisable(busy || !hasSelection);
         deleteButton.setDisable(busy || !hasSelection);
-        copyUsernameButton.setDisable(busy || !hasSelection);
-        copyPasswordButton.setDisable(busy || !hasSelection);
+        copyUsernameButton.setDisable(busy || !hasSelection || selected.username().isEmpty());
+        copyPasswordButton.setDisable(busy || !hasSelection || selected.password().length == 0);
     }
 
     private void startToast(String what) {
