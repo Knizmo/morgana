@@ -1,0 +1,6 @@
+name,url,username,password,note
+github.com,https://github.com/login,demo-dev,Sunshine1,
+bank.example,https://www.bank.example/,demo,Summer2023,joint account
+,https://www.video.example/watch?v=1,demo,Summer2023,
+broken row,https://x.example
+,,ghost,no-name-or-site,

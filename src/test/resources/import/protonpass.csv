@@ -1,0 +1,3 @@
+type,name,url,email,username,password,note,totp,createTime,modifyTime,vault
+login,Mail,https://mail.example,demo@example.com,,fake-mail-pass,,,1700000000,1710000000,Personal
+note,Reminder,,,,,buy milk,,1700000000,1710000000,Personal

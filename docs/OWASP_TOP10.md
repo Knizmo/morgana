@@ -95,14 +95,14 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 
 **What it means:** untrusted text is mixed into a command or query and gets executed as code (SQL injection, OS command injection, script injection).
 
-**In Morgana:** there is no browser page, but there is SQL, an external tool (hashcat, at training time only) and, later, imported files from other password managers.
+**In Morgana:** there is no browser page, but there is SQL, an external tool (hashcat, at training time only) and imported files from other password managers.
 
 | Rule | Why (what it stops) | Issue | Status |
 | --- | --- | --- | --- |
 | All SQL uses `PreparedStatement` with `?` parameters; SQL is never built by string concatenation (tested with an injection-style username) | SQL injection through usernames, service names or any stored text | #5 | ✅ |
 | hashcat runs through `ProcessBuilder` with an **argument list**, never one shell command string | A file name or wordlist path being executed as a shell command | #6 | ⏳ |
 | No `WebView` in the UI | Bringing HTML/JavaScript injection (and a browser engine) into a desktop app | #12 | ✅ |
-| Imported files (Bitwarden, Proton Pass, Chrome, Firefox) are parsed as data only: size limit, malformed rows reported and skipped | A crafted export file breaking the parser or smuggling data into the vault | #38 | ⏳ |
+| Imported files (Bitwarden, Proton Pass, Chrome, Firefox) are parsed as data only: size limit, malformed rows reported and skipped | A crafted export file breaking the parser or smuggling data into the vault | #38 | ✅ |
 
 ## A06 — Insecure Design
 
@@ -182,7 +182,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | The auto-lock timer survives any exception in a tick (and locks if one happens) | Auto-lock silently stopping forever: fail-open | #10 | ✅ |
 | Global uncaught-exception handler (default thread and JavaFX thread) locks the vault and shows a generic message | A crash leaving secrets in memory or showing a stack trace | #12 | ✅ |
 | If the AI model fails to load or verify: the auditor returns no classifier and the vault stays fully usable; the dashboard (#16) shows "audit unavailable" | The optional AI feature taking the whole app down | #11 | ✅ |
-| Import: a fatal error writes nothing | A half-imported vault | #38 | ⏳ |
+| Import: a fatal error writes nothing | A half-imported vault | #38 | ✅ |
 
 ---
 

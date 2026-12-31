@@ -79,6 +79,7 @@ The shell (`ui/common`) already has a route for every screen and shows a "Coming
 | `DASHBOARD` | `dashboard/dashboard.fxml` | #16 |
 | `AUDIT_LOG` | `auditlog/audit-log.fxml` | #20 |
 | `SETTINGS` | `settings/settings.fxml` | #69 |
+| `IMPORT` | `importer/import.fxml` | #38 |
 
 - **Controllers** need a public `(VaultSessionManager, Navigator)` constructor, or `(VaultSessionManager, Navigator, AuditService)` if they work with the audit log. Use the objects they receive; never create a second session.
 - **Change screen** with `navigator.show(Route.VAULT)`. The menu is hidden on `UNLOCK` and appears on every other route.
@@ -102,5 +103,5 @@ SQLite ─ DAOs ─ CryptoService ─ VaultSessionManager
 - **Provided by Cybersecurity:** `VaultSessionManager` returns `List<DecryptedEntry>` only while the vault is unlocked (otherwise `VaultLockedException`); locking zeroes the DEK and every cached secret. `model.DecryptedEntry` is a transient record: `entryId`, `serviceName`, `username`, `char[] password`, `char[] notes` (may be `null`), `category`, `updatedAt`, `passwordChangedAt`. Read-only `model.AuditEvent` records come from `AuditService` for the audit-log viewer, which also accepts the audit run's risk score to store as a snapshot.
 - **Array ownership:** the `char[]` password and notes arrays are the session's live cache. Callers (UI, auditor, importer) only **read** them: they never modify or wipe them and never keep them after `lock()`, which wipes them.
 - **Consumed by AI:** `SecurityAuditorService` scores a `List<DecryptedEntry>` and returns classifications and a ranked remediation list. Reuse detection happens in memory over that list; nothing password-derived is persisted.
-- **Writes from the AI side** (the importer, #38) go through `VaultSessionManager.createEntry`, never through DAOs.
+- **Writes from the AI side** (the importer, #38) go through `VaultSessionManager.importEntries` (one transaction), never through DAOs.
 - **Rules:** AI code never imports `dao`, `service/crypto` or touches key material. Cybersecurity code never imports `service/auditor`. Changes to `DecryptedEntry` or `AuditEvent` are made by Yushi5058 via an issue requested by Knizmo.
