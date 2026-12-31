@@ -67,7 +67,10 @@ public final class ShellController {
         button.setMaxWidth(Double.MAX_VALUE);
         button.setAlignment(Pos.CENTER_LEFT);
         button.setOnAction(event -> {
-            navigator.show(route);
+            // Loading the current screen again would leave the old copy alive, with its passwords.
+            if (navigator.currentRouteProperty().get() != route) {
+                navigator.show(route);
+            }
             button.setSelected(true); // clicking the current item would otherwise deselect it
         });
         // Highlight follows the current screen, including when code (not a click) changes it.
