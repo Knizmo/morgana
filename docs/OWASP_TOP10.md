@@ -14,7 +14,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | --- | --- | --- | --- | --- |
 | A01 | Broken Access Control | Yes: only the unlocked owner may read or change entries; the vault file must be private | #9, #36, #12 | Partly done |
 | A02 | Security Misconfiguration | Yes: secure defaults, no debug output in releases, least-privilege CI | #32, #10, #12, #22, #35 | Partly done |
-| A03 | Software Supply Chain Failures | Yes: 47 third-party components, build tools, CI actions | #1, #35, #45, #6, #22 | Mostly done |
+| A03 | Software Supply Chain Failures | Yes: third-party libraries, build tools, CI actions | #1, #35, #45, #6, #22 | Mostly done |
 | A04 | Cryptographic Failures | Yes: the core of a password manager | #2, #4, #32, #10, #7, #15, #19 | Core done |
 | A05 | Injection | Yes: SQL, OS commands (hashcat), imported files | #5, #6, #12, #38 | Partly done |
 | A06 | Insecure Design | Yes: threat model, layer rules, misuse tests | #2, #24, #37, #21 | Partly done |
@@ -50,14 +50,14 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Secure crypto defaults built in: Argon2id m=64 MiB, t=3, p=1; stored parameters outside safe bounds are rejected, and a master-password change upgrades old parameters to the default | A vault created or tampered with to use cheap, fast-to-crack key derivation | #4, #32 | ✅ |
 | Auto-lock on by default after 2 minutes of inactivity | A vault left open on an unattended machine | #10 | ✅ |
 | Users see generic error messages; no stack traces or secrets in the UI | Leaking file paths, SQL or key material through error dialogs | #12 | ✅ |
-| Release build has no debug flags and no stack traces | Debug features left on in the installer | #22 | ⏳ |
+| Release build has no debug flags and no stack traces | Debug features left on in the installer | #22 | ✅ |
 | CI runs with a read-only token (`permissions: contents: read`) and does not keep git credentials (`persist-credentials: false`) | A compromised build step pushing code to the repository | #35 | ✅ |
 
 ## A03 — Software Supply Chain Failures
 
 **What it means:** your code can be safe while something you depend on is not: a library with a known vulnerability, a hijacked package, a tampered build tool or CI action.
 
-**In Morgana:** we write 9 dependencies in `pom.xml`, but the app ships **47 components** (33 of them pulled in by Weka, including unmaintained native code from 2014–2016). The build also depends on Maven, Maven plugins and GitHub Actions.
+**In Morgana:** the app ships **11 libraries**. It was 47 components before #22: Weka pulled in 33 of them, including unmaintained native code from 2014–2016, and Morgana uses none of those. The build also depends on Maven, Maven plugins and GitHub Actions.
 
 | Rule | Why (what it stops) | Issue | Status |
 | --- | --- | --- | --- |
@@ -69,8 +69,8 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Every dependency update is reviewed, not only CI-tested; AtlantaFX stays on 2.0.x (2.1.0 needs JavaFX 23) | "Green CI" accepting an incompatible update: tests only cover code that exists | #45 | ✅ |
 | `.gitattributes` fixes line endings per file, so wrapper updates show only real changes | A real change hidden inside a fake whole-file diff | #45 | ✅ |
 | hashcat and the wordlist downloaded from their official sources; SHA-256 recorded in `tools/training/README` | Training the model with a tampered tool or poisoned data | #6 | ⏳ |
-| Before packaging, exclude Weka components Morgana never uses (Swing GUI, clipboard helper, unused native libraries) and confirm the model still loads | Shipping attack surface we don't need | #8, #22 | ⏳ |
-| The SBOM ships with every release | Users and scanners can check what they run | #22 | ⏳ |
+| Weka components Morgana never uses (Swing GUI, clipboard helper, native libraries) are excluded, and `packaging/Package.java` checks that the model still works | Shipping attack surface we don't need | #8, #22 | ✅ |
+| The SBOM ships with every release | Users and scanners can check what they run | #22 | ✅ |
 
 ## A04 — Cryptographic Failures
 
@@ -147,7 +147,8 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Record the SHA-256 of `auditor.model` when it is trained | Knowing which exact model file is the genuine one | #8, #58 | ✅ |
 | Load the model only from the classpath, verify its SHA-256, and deserialize with an `ObjectInputFilter` allow-list (`weka.*`, `java.*`) | A replaced model file running attacker code during Java deserialization | #11 | ✅ |
 | Backups: verify the GCM tag **before** parsing anything; no Java deserialization in the backup format | A crafted backup file attacking the importer | #19 | ✅ |
-| Publish SHA-256 checksums of the installers | Users running a modified installer | #22 | ⏳ |
+| Publish SHA-256 checksums of the installers | Users running a modified installer | #22 | ✅ |
+| JavaFX loads its native libraries from the install folder, not from a copy in the user's home folder | Another program replacing a native library that Morgana loads | #22 | ✅ |
 | Ciphertexts are authenticated (GCM + AAD), so any modified byte in the database is detected | Silent tampering with stored entries | #4, #32 | ✅ |
 
 ## A09 — Security Logging and Alerting Failures

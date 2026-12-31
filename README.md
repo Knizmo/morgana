@@ -87,6 +87,57 @@ The vault is stored in `%APPDATA%\Morgana` on Windows and `~/.morgana` on Linux 
 
 `verify` compiles, runs all tests and writes the SBOM (the list of every library Morgana ships) to `target/bom.json`. GitHub Actions runs the same command on every pull request.
 
+### Release
+
+One command builds the installer for the system it runs on. It needs only JDK 21:
+
+```bash
+java packaging/Package.java
+```
+
+It runs all tests, checks that the AI model works with the files that will ship, and writes the result to `target/release`:
+
+| File | What it is |
+| --- | --- |
+| `Morgana-<version>.msi` | Windows installer |
+| `morgana_<version>_amd64.deb` | Installer for Ubuntu, Debian and similar. Building it needs `sudo apt install fakeroot binutils` |
+| `Morgana-<version>-linux-amd64.tar.gz` | Any other Linux, such as Arch, CachyOS or Fedora |
+| `Morgana-<version>-<system>-sbom.json` | The list of every library in the app |
+| `SHA256SUMS-<system>.txt` | Checksums of the files above |
+
+The installers include their own Java, so users don't need to install anything else. A Windows installer can only be built on Windows, and a Linux one on Linux.
+
+If Maven stops with `PKIX path building failed` on Windows, an antivirus is probably replacing website certificates. Make Java use the certificates Windows trusts, then try again: `$env:MAVEN_OPTS = "-Djavax.net.ssl.trustStoreType=Windows-ROOT"`.
+
+#### Install
+
+- **Windows:** open the `.msi`. It isn't signed, so Windows SmartScreen shows a warning ("Unknown publisher").
+- **Ubuntu / Debian:** `sudo apt install ./morgana_<version>_amd64.deb`, then open Morgana from the menu. It needs a desktop; on a system without one, use the `.tar.gz`.
+- **Other Linux:** unpack the `.tar.gz` and install it. Morgana then appears in the applications menu. To remove it, run `sudo /opt/morgana/install.sh --uninstall`; your vault is kept.
+
+  ```bash
+  tar -xzf Morgana-<version>-linux-amd64.tar.gz
+  sudo ./Morgana/install.sh
+  ```
+
+  To try it without installing, run `./Morgana/bin/Morgana`.
+
+To check a downloaded file first, compare its checksum with the one in `SHA256SUMS-<system>.txt`:
+
+```bash
+sha256sum morgana_0.1.0_amd64.deb                          # Linux
+(Get-FileHash .\Morgana-0.1.0.msi).Hash.ToLower()          # Windows (PowerShell)
+```
+
+#### Release checklist
+
+- [ ] `main` is up to date and CI is green
+- [ ] The version in `pom.xml` is new and has no `-SNAPSHOT`
+- [ ] `Package.java` finishes without errors on Windows and on Linux
+- [ ] On each system, if possible on a PC without Java: install, create a vault, lock, unlock, open Security Health
+- [ ] Installing over the previous version keeps the vault, and uninstalling doesn't delete it
+- [ ] A GitHub release `v<version>` contains all the files from both systems
+
 ---
 
 ## Contributing

@@ -63,6 +63,21 @@
             <groupId>nz.ac.waikato.cms.weka</groupId>
             <artifactId>weka-stable</artifactId>
             <version>3.8.7</version>
+            <!-- Weka's own dependencies are for its GUI and native math; the Random Forest uses none. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- Weka needs it to train a model (tools/training), not to use one: never shipped. -->
+        <dependency>
+            <groupId>nz.ac.waikato.cms.weka.thirdparty</groupId>
+            <artifactId>bounce</artifactId>
+            <version>0.18</version>
+            <scope>provided</scope>
         </dependency>
 
         <!-- Tests -->
@@ -87,6 +102,11 @@
                 <version>3.7.0</version>
             </plugin>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.7.0</version>
+            </plugin>
+            <plugin>
                 <groupId>org.openjfx</groupId>
                 <artifactId>javafx-maven-plugin</artifactId>
                 <version>0.0.8</version>
@@ -108,6 +128,7 @@
                 <configuration>
                     <projectType>application</projectType>
                     <outputFormat>json</outputFormat>
+                    <includeProvidedScope>false</includeProvidedScope>
                 </configuration>
             </plugin>
         </plugins>
