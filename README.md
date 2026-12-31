@@ -101,7 +101,7 @@ It runs all tests, checks that the AI model works with the files that will ship,
 | --- | --- |
 | `Morgana-<version>.msi` | Windows installer |
 | `morgana_<version>_amd64.deb` | Installer for Ubuntu, Debian and similar. Building it needs `sudo apt install fakeroot binutils` |
-| `Morgana-<version>-linux-amd64.tar.gz` | Any other Linux: unpack it and run `Morgana/bin/Morgana` |
+| `Morgana-<version>-linux-amd64.tar.gz` | Any other Linux, such as Arch, CachyOS or Fedora |
 | `Morgana-<version>-<system>-sbom.json` | The list of every library in the app |
 | `SHA256SUMS-<system>.txt` | Checksums of the files above |
 
@@ -113,6 +113,14 @@ If Maven stops with `PKIX path building failed` on Windows, an antivirus is prob
 
 - **Windows:** open the `.msi`. It isn't signed, so Windows SmartScreen shows a warning ("Unknown publisher").
 - **Ubuntu / Debian:** `sudo apt install ./morgana_<version>_amd64.deb`, then open Morgana from the menu. It needs a desktop; on a system without one, use the `.tar.gz`.
+- **Other Linux:** unpack the `.tar.gz` and install it. Morgana then appears in the applications menu. To remove it, run `sudo /opt/morgana/install.sh --uninstall`; your vault is kept.
+
+  ```bash
+  tar -xzf Morgana-<version>-linux-amd64.tar.gz
+  sudo ./Morgana/install.sh
+  ```
+
+  To try it without installing, run `./Morgana/bin/Morgana`.
 
 To check a downloaded file first, compare its checksum with the one in `SHA256SUMS-<system>.txt`:
 

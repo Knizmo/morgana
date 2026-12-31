@@ -5,6 +5,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -136,6 +137,9 @@ public class Package {
         step("Make the .tar.gz (jpackage)");
         Path image = WORK.resolve("image");
         jpackage("app-image", version, "morgana.png", image, null);
+        Path installer = image.resolve("Morgana").resolve("install.sh");
+        Files.copy(Path.of("packaging", "install.sh"), installer);
+        Files.setPosixFilePermissions(installer, PosixFilePermissions.fromString("rwxr-xr-x"));
         String name = "Morgana-" + version + "-linux-" + System.getProperty("os.arch") + ".tar.gz";
         run(Path.of("tar"), "-czf", RELEASE.resolve(name), "-C", image, "Morgana");
 
