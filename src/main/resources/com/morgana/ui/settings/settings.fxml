@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<StackPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.morgana.ui.settings.SettingsController">
+
+    <ScrollPane fitToWidth="true" hbarPolicy="NEVER">
+        <VBox fx:id="forms" spacing="10">
+            <padding><Insets top="16" right="16" bottom="16"/></padding>
+
+            <Label text="Export a backup" styleClass="title-4"/>
+            <Label text="Saves all your entries in one encrypted file. It opens only with the master password you have today."
+                   styleClass="text-muted" wrapText="true" minHeight="-Infinity"/>
+            <HBox spacing="8">
+                <PasswordField fx:id="exportPassword" promptText="Master password" prefWidth="260" onAction="#onExport"/>
+                <Button text="Export backup..." onAction="#onExport" minWidth="-Infinity"/>
+            </HBox>
+            <Label fx:id="exportMessage" wrapText="true" minHeight="-Infinity"/>
+
+            <Separator/>
+
+            <Label text="Import a backup" styleClass="title-4"/>
+            <Label text="Adds the entries of a backup to this vault. Nothing is replaced or removed, so importing the same backup twice creates duplicates."
+                   styleClass="text-muted" wrapText="true" minHeight="-Infinity"/>
+            <HBox spacing="8">
+                <PasswordField fx:id="importPassword" promptText="Master password used for the backup" prefWidth="260" onAction="#onImport"/>
+                <Button text="Import backup..." onAction="#onImport" minWidth="-Infinity"/>
+            </HBox>
+            <Label fx:id="importMessage" wrapText="true" minHeight="-Infinity"/>
+
+            <Separator/>
+
+            <Label text="Change the master password" styleClass="title-4"/>
+            <Label text="Use at least 12 characters that are hard to guess. Nobody can recover a forgotten master password."
+                   styleClass="text-muted" wrapText="true" minHeight="-Infinity"/>
+            <PasswordField fx:id="currentPassword" promptText="Current master password" maxWidth="260"/>
+            <PasswordField fx:id="newPassword" promptText="New master password" maxWidth="260"/>
+            <PasswordField fx:id="repeatPassword" promptText="Repeat the new master password" maxWidth="260" onAction="#onChangePassword"/>
+            <Button text="Change master password" onAction="#onChangePassword"/>
+            <Label fx:id="changeMessage" wrapText="true" minHeight="-Infinity"/>
+        </VBox>
+    </ScrollPane>
+
+    <ProgressIndicator fx:id="progress" maxWidth="48" maxHeight="48"/>
+</StackPane>

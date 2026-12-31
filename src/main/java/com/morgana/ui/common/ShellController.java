@@ -17,7 +17,7 @@ import javafx.scene.layout.VBox;
 public final class ShellController {
 
     private static final List<Route> MENU_ROUTES =
-            List.of(Route.VAULT, Route.DASHBOARD, Route.AUDIT_LOG, Route.IMPORT);
+            List.of(Route.VAULT, Route.DASHBOARD, Route.AUDIT_LOG, Route.IMPORT, Route.SETTINGS);
 
     @FXML private VBox menu;
     @FXML private VBox menuItems;

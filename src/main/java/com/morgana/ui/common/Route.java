@@ -7,6 +7,7 @@ public enum Route {
     VAULT("Vault", "/com/morgana/ui/vault/vault.fxml"),
     DASHBOARD("Security Health", "/com/morgana/ui/dashboard/dashboard.fxml"),
     AUDIT_LOG("Audit Log", "/com/morgana/ui/auditlog/audit-log.fxml"),
+    SETTINGS("Settings", "/com/morgana/ui/settings/settings.fxml"),
     IMPORT("Import", "/com/morgana/ui/importer/import.fxml");
 
     private final String title;

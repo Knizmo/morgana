@@ -18,7 +18,7 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | A04 | Cryptographic Failures | Yes: the core of a password manager | #2, #4, #32, #10, #7, #15, #19 | Core done |
 | A05 | Injection | Yes: SQL, OS commands (hashcat), imported files | #5, #6, #12, #38 | Partly done |
 | A06 | Insecure Design | Yes: threat model, layer rules, misuse tests | #2, #24, #37, #21 | Partly done |
-| A07 | Authentication Failures | Yes: the master password is the only way in | #4, #9, #10, #13, #34 | Partly done |
+| A07 | Authentication Failures | Yes: the master password is the only way in | #4, #9, #10, #13, #34, #69 | Done |
 | A08 | Software or Data Integrity Failures | Yes: the Weka model, backups, installers | #8, #11, #19, #22 | Partly done |
 | A09 | Security Logging and Alerting Failures | Yes: audit log and in-app alerts | #9, #18, #20, #33, #34 | Partly done |
 | A10 | Mishandling of Exceptional Conditions | Yes: fail closed, never half-written data | #9, #31, #33, #36, #10, #11, #12, #38 | Partly done |
@@ -133,7 +133,8 @@ Threat model and crypto details live in [THREAT_MODEL.md](THREAT_MODEL.md) and [
 | Auto-lock after 2 minutes of inactivity; lock on exit | An unlocked session staying open forever | #10 | ✅ |
 | Master password at vault creation: at least 12 characters and a zxcvbn score of 3 or more | A strong vault protected by a weak password | #13 | ✅ |
 | Increasing delay after 3 failed unlocks | Guessing at the unlock screen | #13 | ✅ |
-| Ask for the master password again before export | Someone at an unlocked machine exporting the whole vault | #13 | ⏳ |
+| Ask for the master password again before export, with the same growing delay after 3 wrong attempts | Someone at an unlocked machine exporting the whole vault | #13, #69 | ✅ |
+| A changed master password follows the same policy as a new one | Weakening the vault after it was created | #69 | ✅ |
 
 ## A08 — Software or Data Integrity Failures
 

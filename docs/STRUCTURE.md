@@ -49,6 +49,7 @@ morgana/
     │   │       ├── vault/                    Yushi5058  Vault Manager
     │   │       ├── dashboard/                Knizmo     Security Health Dashboard
     │   │       ├── auditlog/                 Knizmo     Audit log viewer
+    │   │       ├── settings/                 Knizmo     Settings: encrypted backup, master password change
 │   │       └── importer/                 Knizmo     Import wizard: file chooser, preview, confirm (#38)
     │   └── resources/
     │       ├── db/migration/                 Yushi5058  versioned SQL migrations (migration-lock)
@@ -64,7 +65,7 @@ morgana/
 | Owner | Paths |
 | --- | --- |
 | Yushi5058 (Cybersecurity) | `service/crypto`, `service/session`, `service/audit`, `dao`, `model`, `ui/auth`, `ui/vault`, `resources/db`, `docs/CRYPTO_DESIGN.md`, `docs/THREAT_MODEL.md` |
-| Knizmo (AI) | `service/auditor`, `service/importer`, `ui/dashboard`, `ui/auditlog`, `ui/importer`, `resources/models`, `tools/training`, `docs/AI_EVALUATION.md`, `docs/OWASP_TOP10.md` |
+| Knizmo (AI) | `service/auditor`, `service/importer`, `ui/dashboard`, `ui/auditlog`, `ui/settings`, `ui/importer`, `resources/models`, `tools/training`, `docs/AI_EVALUATION.md`, `docs/OWASP_TOP10.md` |
 | Knizmo (shared) | `pom.xml`, `mvnw`, `mvnw.cmd`, `.mvn/`, `.github/`, `.gitignore`, `.gitattributes`, `packaging/`, `README.md`, `docs/OVERVIEW.md`, `docs/STRUCTURE.md`, `docs/WORKFLOW.md`, `MorganaApp.java`, `AppFolder.java`, `ui/common` |
 
 ## Adding a Screen
@@ -77,6 +78,7 @@ The shell (`ui/common`) already has a route for every screen and shows a "Coming
 | `VAULT` | `vault/vault.fxml` | #14 |
 | `DASHBOARD` | `dashboard/dashboard.fxml` | #16 |
 | `AUDIT_LOG` | `auditlog/audit-log.fxml` | #20 |
+| `SETTINGS` | `settings/settings.fxml` | #69 |
 | `IMPORT` | `importer/import.fxml` | #38 |
 
 - **Controllers** need a public `(VaultSessionManager, Navigator)` constructor, or `(VaultSessionManager, Navigator, AuditService)` if they work with the audit log. Use the objects they receive; never create a second session.
